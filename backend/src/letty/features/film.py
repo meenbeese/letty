@@ -26,6 +26,23 @@ class FilmFeatures:
     vote_average: float | None = None
     vote_count: int | None = None
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "tmdb_id": self.tmdb_id,
+            "title": self.title,
+            "year": self.year,
+            "genres": list(self.genres),
+            "keywords": list(self.keywords),
+            "director": self.director,
+            "top_cast": list(self.top_cast),
+            "collection": self.collection,
+            "runtime": self.runtime,
+            "original_language": self.original_language,
+            "certification": self.certification,
+            "vote_average": self.vote_average,
+            "vote_count": self.vote_count,
+        }
+
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> FilmFeatures:
         def strings(key: str) -> tuple[str, ...]:

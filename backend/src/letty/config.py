@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     queue_mode: Literal["inline", "rq"] = "inline"
     redis_url: str = "redis://localhost:6379/0"
 
+    # v3 API key or v4 read access token. Bearer token wins if both are set.
+    tmdb_api_key: str | None = None
     tmdb_bearer_token: str | None = None
     tmdb_base_url: str = "https://api.themoviedb.org/3"
     tmdb_cache_days: int = 180
@@ -31,11 +33,12 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
     max_upload_rows: int = 10_000
 
-    @field_validator("tmdb_bearer_token", mode="before")
+    @field_validator("tmdb_api_key", "tmdb_bearer_token", mode="before")
     @classmethod
-    def _empty_token_is_none(cls, value: object) -> object:
-        if isinstance(value, str) and not value.strip():
-            return None
+    def _empty_secret_is_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
         return value
 
     @property

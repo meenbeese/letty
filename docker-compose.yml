@@ -32,6 +32,7 @@ services:
       LETTY_DATABASE_URL: postgresql+psycopg://letty:letty@postgres:5432/letty
       LETTY_REDIS_URL: redis://redis:6379/0
       LETTY_QUEUE_MODE: ${LETTY_QUEUE_MODE:-inline}
+      LETTY_TMDB_API_KEY: ${LETTY_TMDB_API_KEY:-}
       LETTY_TMDB_BEARER_TOKEN: ${LETTY_TMDB_BEARER_TOKEN:-}
       LETTY_CORS_ORIGINS: http://localhost:3000
     ports:
@@ -50,6 +51,7 @@ services:
       LETTY_DATABASE_URL: postgresql+psycopg://letty:letty@postgres:5432/letty
       LETTY_REDIS_URL: redis://redis:6379/0
       LETTY_QUEUE_MODE: rq
+      LETTY_TMDB_API_KEY: ${LETTY_TMDB_API_KEY:-}
       LETTY_TMDB_BEARER_TOKEN: ${LETTY_TMDB_BEARER_TOKEN:-}
     depends_on:
       postgres:

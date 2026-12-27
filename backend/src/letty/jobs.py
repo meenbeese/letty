@@ -84,7 +84,8 @@ def upload_and_match(
     if settings.queue_mode == "inline" and tmdb_client is None:
         # Do not wipe an existing film set if we already know matching cannot run.
         raise TmdbNotConfiguredError(
-            "TMDB is not configured. Set LETTY_TMDB_BEARER_TOKEN on the API."
+            "TMDB is not configured. Set LETTY_TMDB_API_KEY or "
+            "LETTY_TMDB_BEARER_TOKEN on the API."
         )
 
     initial_status = "queued" if settings.queue_mode == "rq" else "matching"

@@ -209,6 +209,79 @@ def test_vectorizer_validation_and_unfitted_errors() -> None:
         FilmFeatureVectorizer().fit([])
 
 
+def test_film_features_to_dict_round_trips_without_neighbour_fields() -> None:
+    film = _film(
+        1,
+        "Inception",
+        2010,
+        genres=("Sci-Fi", "Thriller"),
+        keywords=("Dream",),
+        top_cast=("Leonardo DiCaprio",),
+        collection="Inception Collection",
+    )
+    payload = film.to_dict()
+    assert "similar_movie_ids" not in payload
+    assert "recommendation_movie_ids" not in payload
+    assert FilmFeatures.from_dict(payload) == film
+    assert set(payload) == {
+        "tmdb_id",
+        "title",
+        "year",
+        "genres",
+        "keywords",
+        "director",
+        "top_cast",
+        "collection",
+        "runtime",
+        "original_language",
+        "certification",
+        "vote_average",
+        "vote_count",
+    }
+
+
+def test_vectorizer_state_round_trips_and_rejects_tampering() -> None:
+    vectorizer = FilmFeatureVectorizer(min_df=2, min_df_by_group={"cast": 1, "keyword": 1})
+    original_matrix = vectorizer.fit_transform(_catalog())
+    state = vectorizer.to_state()
+
+    restored = FilmFeatureVectorizer.from_state(state)
+    assert restored.version == vectorizer.version
+    assert restored.feature_names == vectorizer.feature_names
+    assert restored.n_features == vectorizer.n_features
+    assert restored.min_df == 2
+    assert restored.min_df_by_group == {"cast": 1, "keyword": 1}
+    assert np.allclose(restored.transform(_catalog()).toarray(), original_matrix.toarray())
+    assert np.array_equal(restored.transform(_catalog()).toarray(), original_matrix.toarray())
+
+    with pytest.raises(ValueError, match="schema"):
+        FilmFeatureVectorizer.from_state({**state, "schema": "other"})
+    with pytest.raises(ValueError, match="version"):
+        FilmFeatureVectorizer.from_state({**state, "version": state["version"] + "x"})
+
+    numeric = dict(state["numeric"])
+    numeric["vote_average"] = {**numeric["vote_average"], "mean": 0.0}
+    with pytest.raises(ValueError, match="version"):
+        FilmFeatureVectorizer.from_state({**state, "numeric": numeric})
+
+    with pytest.raises(ValueError, match="feature_names"):
+        FilmFeatureVectorizer.from_state({**state, "feature_names": []})
+    with pytest.raises(ValueError, match="unique"):
+        FilmFeatureVectorizer.from_state(
+            {**state, "feature_names": [*state["feature_names"][:-1], state["feature_names"][-2]]}
+        )
+    with pytest.raises(ValueError, match="numeric"):
+        FilmFeatureVectorizer.from_state(
+            {
+                **state,
+                "numeric": {
+                    **state["numeric"],
+                    "vote_average": {**state["numeric"]["vote_average"], "std": 0},
+                },
+            }
+        )
+
+
 def test_film_features_from_dict_limits_cast_and_normalises_fields() -> None:
     film = FilmFeatures.from_dict(
         {

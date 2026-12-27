@@ -20,6 +20,7 @@ Upload a Letterboxd export, predict how likely you are to rate each unseen film 
 | Review queue + manual corrections (`GET/POST /sessions/{id}/matches`) | Implemented |
 | Inline matching and Redis/RQ enqueue path | Implemented; RQ integration test pending |
 | Versioned artifact manifests + local filesystem store (immutable, checksummed, expiry-aware) | Implemented |
+| TMDB film catalogue artifact builder/loader (vote floor, feature matrix, neighbour edges) | Implemented |
 | Film feature vectorizer (sparse, frequency-floored, versioned) | Implemented |
 | Per-user L2 logistic content model with nested 5-fold CV | Implemented |
 | Nested OOF scores + isotonic calibration shrunk to a reliability curve | Implemented (curve artifact pending) |
@@ -34,7 +35,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.11+.
 
 ```bash
 cp .env.example .env
-# Optional for live matching: set LETTY_TMDB_BEARER_TOKEN in .env
+# Optional for live matching: set LETTY_TMDB_API_KEY (v3) or LETTY_TMDB_BEARER_TOKEN (v4) in .env
 cd backend
 uv sync
 uv run uvicorn letty.main:create_app --factory --reload
@@ -128,6 +129,7 @@ curl -s "http://localhost:8000/sessions/$SESSION_ID"
 │   │   ├── import_service.py      # merge, dedupe, review, corrections
 │   │   ├── jobs.py                # inline / RQ matching orchestration
 │   │   ├── artifacts/             # versioned manifests + filesystem artifact store
+│   │   ├── catalogue/             # TMDB film catalogue artifact builder + loader
 │   │   ├── features/              # film dataclass + sparse vectorizer
 │   │   └── modeling/              # nested-CV content model + calibration
 │   └── tests/
@@ -152,9 +154,45 @@ Offline data products (catalogue snapshots, vectorizers, reliability curves, CF 
 - `resolve(kind)` returns the newest unexpired version; an artifact is expired at `expires_at` and never selected after that unless `allow_expired=True` is explicitly passed.
 - Paths and identifiers are validated against traversal, and `manifest.json` is reserved.
 
+### TMDB film catalogue artifact
+
+`letty.catalogue` builds the candidate catalogue snapshot under `kind="tmdb_film_catalogue"`:
+
+```text
+films.json        # FilmFeatures records sorted by TMDB ID (no neighbour fields)
+vectorizer.json   # fitted sparse encoder state + version
+features.npz      # sparse CSR film feature matrix (row order matches films.json)
+edges.json        # candidate-only similar/recommendation edges
+```
+
+- Discovery uses the TMDB vote floor (`vote_count.gte`, default 50) and details are re-checked against the floor. Films are fetched with credits, keywords, and release dates for director/cast/certification features.
+- `CatalogueConfig` sets `vote_floor`, frequency floors (`min_df`, `min_df_by_group`), `max_discover_pages`, optional `edge_source_ids`, and `expiry_days` (default and maximum 180).
+- Similar/recommendation results are fetched only after feature fitting and stored solely in `edges.json`; they never enter film records, vectorizer state, or the feature matrix.
+- Rebuilds produce a new immutable version (`tmdb-YYYYMMDDTHHMMSSZ` by default) and the loader rejects expired artifacts.
+
+```python
+from letty.artifacts import FileSystemArtifactStore
+from letty.catalogue import CatalogueConfig, build_catalogue_artifact, load_catalogue_artifact
+from letty.config import get_settings
+from letty.tmdb import build_tmdb_client
+
+settings = get_settings()
+client = build_tmdb_client(settings)
+assert client is not None, "Configure LETTY_TMDB_API_KEY or LETTY_TMDB_BEARER_TOKEN"
+store = FileSystemArtifactStore(settings.artifact_dir)
+manifest = build_catalogue_artifact(
+    store,
+    client,
+    config=CatalogueConfig(vote_floor=50),
+)
+catalogue = load_catalogue_artifact(store, version=manifest.version)
+```
+
+A full build performs one details request and two neighbour requests per catalogue film, so run it as an offline/worker job rather than inside an API request.
+
 ## Implementation notes and known limits
 
-- **Artifacts** have a local filesystem adapter only; object storage and artifact builders are not implemented yet.
+- **Artifacts** have a local filesystem adapter only; the TMDB catalogue builder/loader is implemented, while object storage, the MovieLens SVD++ builder, and the reliability-curve builder are not built yet.
 - **TMDB matching** uses search results only; runtime/director disambiguation and manual free-search (for unmatched rows with no candidates) are not built yet.
 - **Eligibility:** the content model needs ≥20 usable ratings, both classes, and at least 5 positives and 5 negatives so the outer 5-fold CV is stratified. Inner folds adapt down from 5 when an outer-training fold has fewer minority rows.
 - **Calibration:** the isotonic calibrator blends the user curve with a supplied `ReliabilityCurve` by `n / (n + prior_strength)`. The MovieLens-derived curve artifact and the serving-side refusal to show uncalibrated percentages are not wired yet.
