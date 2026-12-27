@@ -1,9 +1,5 @@
 """Per-user ranking and calibration models."""
 
-from letty.modeling.bootstrap import (
-    DEFAULT_BOOTSTRAP_RESAMPLES,
-    bootstrap_recommendation_intervals,
-)
 from letty.modeling.calibration import (
     RELIABILITY_CURVE_ARTIFACT_KIND,
     RELIABILITY_CURVE_FILENAME,
@@ -29,11 +25,9 @@ __all__ = [
     "LoadedReliabilityCurve",
     "ReliabilityCurve",
     "DEFAULT_HYBRID_SHRINKAGE",
-    "DEFAULT_BOOTSTRAP_RESAMPLES",
     "HybridStackerFit",
     "build_reliability_curve_artifact",
     "load_reliability_curve",
     "publish_reliability_curve",
     "fit_hybrid_stacker",
-    "bootstrap_recommendation_intervals",
 ]

@@ -4,7 +4,6 @@ from datetime import UTC, datetime
 
 import numpy as np
 import pytest
-from scipy import sparse
 
 from letty.artifacts import ArtifactFile, ArtifactManifest
 from letty.cf import (
@@ -14,8 +13,6 @@ from letty.cf import (
     nested_cf_probabilities,
 )
 from letty.cf.models import LoadedSvdppItemFactors, SvdppConfig
-from letty.modeling.bootstrap import bootstrap_recommendation_intervals
-from letty.modeling.calibration import ReliabilityCurve
 from letty.modeling.hybrid import fit_hybrid_stacker
 
 
@@ -159,48 +156,3 @@ def test_hybrid_content_only_without_cf() -> None:
     assert fit.model is None
     assert fit.predict(content) is not None
     assert np.array_equal(fit.predict(content), content)
-
-
-def test_bootstrap_recommendation_intervals_are_bounded_and_deterministic() -> None:
-    rng = np.random.default_rng(11)
-    target = np.asarray([0] * 10 + [1] * 10, dtype=np.int64)
-    training = sparse.csr_matrix(rng.uniform(0.0, 1.0, size=(20, 8)))
-    candidates = sparse.csr_matrix(rng.uniform(0.0, 1.0, size=(4, 8)))
-
-    first = bootstrap_recommendation_intervals(
-        training,
-        target,
-        candidates,
-        reliability_curve=ReliabilityCurve.identity(),
-        seed=42,
-        resamples=20,
-    )
-    second = bootstrap_recommendation_intervals(
-        training,
-        target,
-        candidates,
-        reliability_curve=ReliabilityCurve.identity(),
-        seed=42,
-        resamples=20,
-    )
-
-    low, high = first
-    assert np.array_equal(low, second[0])
-    assert np.array_equal(high, second[1])
-    assert low.shape == (4,)
-    assert high.shape == (4,)
-    assert np.all((low >= 0.0) & (low <= high) & (high <= 1.0))
-
-
-def test_bootstrap_resamples_validation() -> None:
-    training = sparse.csr_matrix(np.eye(20))
-    target = np.asarray([0] * 10 + [1] * 10, dtype=np.int64)
-    candidates = sparse.csr_matrix(np.eye(20)[:3])
-    with pytest.raises(ValueError, match="resamples"):
-        bootstrap_recommendation_intervals(
-            training,
-            target,
-            candidates,
-            reliability_curve=ReliabilityCurve.identity(),
-            resamples=0,
-        )

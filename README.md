@@ -48,6 +48,7 @@ Main backend areas:
 - Ridge SVD++ fold-in for users with at least 10 mapped ratings.
 - Regularized logistic hybrid stacker with shrinkage toward content-only or the 50/50 blend.
 - Candidate vote floors, TMDB neighbour edges, diversity caps, evidence, top-20 persistence, and feedback.
+- Per-run model cards persist artifact versions, training counts, CV selections, calibration weights, hybrid eligibility, and ranking parameters.
 - Inline and retry-aware RQ recommendation jobs.
 
 Remaining major work is tracked in [MILESTONES.md](docs/MILESTONES.md), including bootstrap

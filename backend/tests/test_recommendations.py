@@ -308,6 +308,16 @@ def test_build_and_persist_content_recommendations(
 
     metadata = run.metadata_json
     assert metadata["catalogue_version"] == "cat-v1"
+    card = metadata["model_card"]
+    assert card["schema_version"] == "recommendation-model-card-v1"
+    assert card["model_family"] == "content-only-v1"
+    assert card["data"]["usable_ratings"] == 30
+    assert card["data"]["positives"] == 15
+    assert card["data"]["negatives"] == 15
+    assert card["content"]["selected_c"] == metadata["training"]["selected_c"]
+    assert len(card["content"]["outer_selected_cs"]) == 5
+    assert card["hybrid"]["eligible"] is False
+    assert card["ranking"]["top_n"] == 20
     assert metadata["candidate_pool"]["candidate_count"] == 29
     assert metadata["candidate_pool"]["scorable_count"] == 28
     assert metadata["candidate_pool"]["unscorable_count"] == 1

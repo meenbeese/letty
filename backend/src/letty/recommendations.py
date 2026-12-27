@@ -36,10 +36,6 @@ from letty.cf import (
     nested_cf_probabilities,
 )
 from letty.features.film import categorical_groups
-from letty.modeling.bootstrap import (
-    DEFAULT_BOOTSTRAP_RESAMPLES,
-    bootstrap_recommendation_intervals,
-)
 from letty.modeling.calibration import ReliabilityCurve
 from letty.modeling.content import (
     DEFAULT_C_GRID,
@@ -226,6 +222,66 @@ def _content_model_version(
     return f"{CONTENT_MODEL_FAMILY}-{digest}"
 
 
+def _model_card(
+    *,
+    catalogue: LoadedCatalogue,
+    fit: CalibratedContentFit,
+    reliability_curve: ReliabilityCurve,
+    prior_strength: float,
+    target: np.ndarray,
+    hybrid_fit: Any,
+    cf_fit: Any,
+    svdpp_item_factors: LoadedSvdppItemFactors | None,
+    top_n: int,
+) -> dict[str, Any]:
+    """Create a non-sensitive debug summary persisted with a recommendation run."""
+    positives = int(target.sum())
+    return {
+        "schema_version": "recommendation-model-card-v1",
+        "model_family": "hybrid-v1" if cf_fit is not None else "content-only-v1",
+        "artifacts": {
+            "catalogue_version": catalogue.manifest.version,
+            "vectorizer_version": catalogue.vectorizer.version,
+            "reliability_curve": {
+                "x": list(reliability_curve.x),
+                "y": list(reliability_curve.y),
+            },
+            "svdpp_version": (
+                svdpp_item_factors.manifest.version
+                if svdpp_item_factors is not None
+                else None
+            ),
+        },
+        "data": {
+            "usable_ratings": int(target.size),
+            "positives": positives,
+            "negatives": int(target.size - positives),
+        },
+        "content": {
+            "selected_c": fit.content.selected_c,
+            "outer_selected_cs": list(fit.content.oof.outer_selected_cs),
+            "outer_splits": fit.content.oof.outer_splits,
+            "minimum_ratings": fit.content.n_ratings,
+        },
+        "calibration": {
+            "prior_strength": prior_strength,
+            "n_scores": fit.calibrator.n_scores,
+            "user_weight": fit.calibrator.user_weight,
+        },
+        "hybrid": {
+            "eligible": cf_fit is not None,
+            "mapped_ratings": cf_fit.mapped_count if cf_fit is not None else 0,
+            "selected_c": hybrid_fit.selected_c,
+            "outer_selected_cs": list(hybrid_fit.outer_selected_cs),
+            "shrink_strength": hybrid_fit.shrink_strength,
+            "user_weight": hybrid_fit.user_weight,
+        },
+        "ranking": {
+            "top_n": top_n,
+        },
+    }
+
+
 def _select_diverse(
     scored: Sequence[_ScoredCandidate],
     *,
@@ -354,7 +410,6 @@ def build_content_recommendations(
     prior_strength: float = DEFAULT_PRIOR_STRENGTH,
     c_grid: Sequence[float] = DEFAULT_C_GRID,
     seed: int = DEFAULT_SEED,
-    bootstrap_resamples: int = DEFAULT_BOOTSTRAP_RESAMPLES,
 ) -> ContentRecommendationSet:
     """Train, score, rank, and build content-only recommendation drafts without persisting."""
     _validate_top_n(top_n)
@@ -446,23 +501,6 @@ def build_content_recommendations(
                 [cf_probability(float(rating)) for rating in predicted_ratings],
                 dtype=np.float64,
             )
-        candidate_cf_intervals = (
-            cf_scores
-            if cf_scores is not None
-            else np.asarray([np.nan] * len(scorable), dtype=np.float64)
-        )
-        ci_low_array, ci_high_array = bootstrap_recommendation_intervals(
-            training_matrix,
-            target,
-            candidate_matrix,
-            reliability_curve=reliability_curve,
-            prior_strength=prior_strength,
-            c_grid=c_grid,
-            seed=seed,
-            resamples=bootstrap_resamples,
-            cf_oof=cf_oof,
-            candidate_cf_scores=candidate_cf_intervals,
-        )
         scored = []
         for index, candidate in enumerate(scorable):
             cf_score = (
@@ -478,16 +516,6 @@ def build_content_recommendations(
                 _ScoredCandidate(
                     candidate=candidate,
                     score=float(final_score),
-                    ci_low=(
-                        float(ci_low_array[index])
-                        if np.isfinite(ci_low_array[index])
-                        else None
-                    ),
-                    ci_high=(
-                        float(ci_high_array[index])
-                        if np.isfinite(ci_high_array[index])
-                        else None
-                    ),
                 )
             )
 
@@ -542,10 +570,22 @@ def build_content_recommendations(
         )
 
     positives = int(target.sum())
+    model_card = _model_card(
+        catalogue=catalogue,
+        fit=fit,
+        reliability_curve=reliability_curve,
+        prior_strength=prior_strength,
+        target=target,
+        hybrid_fit=hybrid_fit,
+        cf_fit=cf_fit,
+        svdpp_item_factors=svdpp_item_factors,
+        top_n=top_n,
+    )
     metadata: dict[str, Any] = {
         "schema_version": RECOMMENDATION_SCHEMA_VERSION,
         "catalogue_version": catalogue.manifest.version,
         "vectorizer_version": catalogue.vectorizer.version,
+        "model_card": model_card,
         "candidate_pool": {
             "candidate_count": len(pool),
             "scorable_count": len(scorable),
@@ -565,10 +605,6 @@ def build_content_recommendations(
             "prior_strength": fit.calibrator.prior_strength,
             "n_scores": fit.calibrator.n_scores,
             "user_weight": fit.calibrator.user_weight,
-        },
-        "bootstrap": {
-            "resamples": bootstrap_resamples,
-            "confidence_level": 0.95,
         },
         "hybrid": {
             "eligible": cf_fit is not None,
@@ -651,6 +687,7 @@ def persist_content_recommendations(
             "catalogue_version": result.catalogue_version,
             "candidate_count": result.metadata["candidate_pool"]["candidate_count"],
             "returned_count": len(result.recommendations),
+            "model_card": dict(result.metadata.get("model_card", {})),
             "generated_at": run.created_at.isoformat() if run.created_at else None,
         },
     }
@@ -672,7 +709,6 @@ def build_and_persist_content_recommendations(
     prior_strength: float = DEFAULT_PRIOR_STRENGTH,
     c_grid: Sequence[float] = DEFAULT_C_GRID,
     seed: int = DEFAULT_SEED,
-    bootstrap_resamples: int = DEFAULT_BOOTSTRAP_RESAMPLES,
 ) -> RecommendationRun:
     """Build content-only recommendations for a session and persist the new run."""
     result = build_content_recommendations(
@@ -686,7 +722,6 @@ def build_and_persist_content_recommendations(
         prior_strength=prior_strength,
         c_grid=c_grid,
         seed=seed,
-        bootstrap_resamples=bootstrap_resamples,
     )
     return persist_content_recommendations(db, session, result)
 
