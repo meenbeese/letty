@@ -35,7 +35,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] TMDB film feature extraction and frequency-floor configuration
 - [x] Artifact manifest schema (schema version, kind/version, created/expiry timestamps, per-file SHA-256/size, metadata)
 - [x] Local filesystem adapter: atomic immutable publish, checksum verification, expiry-aware latest-version resolution
-- [ ] Object-storage adapter implementing the `ArtifactStore` protocol
+- [x] Object-storage adapter implementing the `ArtifactStore` protocol
 - [x] Candidate catalogue snapshot (vote count ≥ 50) with TMDB similar/recommendations as candidate edges only
 - [x] MovieLens Latest loader, `links.csv` linkage, and SVD++ 64-factor training job
 - [x] Tests for feature leakage guards (neighbours never enter features)

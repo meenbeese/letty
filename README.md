@@ -145,7 +145,8 @@ curve or enough user calibration data is unavailable.
 
 ## Versioned artifacts
 
-Artifacts use `ArtifactStore` and the local filesystem implementation:
+Artifacts use `ArtifactStore`. The default implementation is local filesystem; S3-compatible
+object storage is also available for deployed workers and API instances:
 
 ```text
 <root>/<kind>/<version>/manifest.json

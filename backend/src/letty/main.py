@@ -8,7 +8,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from letty.api import router
-from letty.artifacts import ArtifactError, FileSystemArtifactStore
+from letty.artifacts import (
+    ArtifactError,
+    ArtifactStore,
+    FileSystemArtifactStore,
+    S3ArtifactStore,
+)
 from letty.catalogue import LoadedCatalogue
 from letty.cf import LoadedSvdppItemFactors, load_svdpp_item_factors
 from letty.config import Settings, get_settings
@@ -56,7 +61,18 @@ def create_app(
     else:
         resolved_client = tmdb_client  # type: ignore[assignment]
 
-    artifact_store = FileSystemArtifactStore(resolved_settings.artifact_dir)
+    artifact_store: ArtifactStore
+    if resolved_settings.artifact_store == "s3":
+        if not resolved_settings.artifact_s3_bucket:
+            raise ValueError("LETTY_ARTIFACT_S3_BUCKET is required when artifact_store=s3")
+        artifact_store = S3ArtifactStore(
+            resolved_settings.artifact_s3_bucket,
+            prefix=resolved_settings.artifact_s3_prefix,
+            endpoint_url=resolved_settings.artifact_s3_endpoint_url,
+            region_name=resolved_settings.artifact_s3_region,
+        )
+    else:
+        artifact_store = FileSystemArtifactStore(resolved_settings.artifact_dir)
     resolved_reliability_curve = reliability_curve
     if resolved_reliability_curve is None:
         try:

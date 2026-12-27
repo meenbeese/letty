@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     tmdb_cache_days: int = 180
 
     artifact_dir: Path = Path("./artifacts")
+    artifact_store: Literal["filesystem", "s3"] = "filesystem"
+    artifact_s3_bucket: str | None = None
+    artifact_s3_prefix: str = "artifacts"
+    artifact_s3_endpoint_url: str | None = None
+    artifact_s3_region: str | None = None
     cors_origins: str = "http://localhost:3000"
     max_upload_rows: int = 10_000
 

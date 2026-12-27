@@ -16,6 +16,10 @@ from letty.artifacts.manifest import (
     dump_manifest,
     load_manifest_text,
 )
+from letty.artifacts.object_store import (
+    ObjectStorageArtifactStore,
+    S3ArtifactStore,
+)
 from letty.artifacts.store import (
     ArtifactStore,
     FileSystemArtifactStore,
@@ -35,6 +39,8 @@ __all__ = [
     "ArtifactStore",
     "ArtifactValidationError",
     "FileSystemArtifactStore",
+    "ObjectStorageArtifactStore",
+    "S3ArtifactStore",
     "dump_manifest",
     "load_manifest_text",
     "sha256_hex",

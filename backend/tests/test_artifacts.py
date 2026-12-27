@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import pytest
+from botocore.exceptions import ClientError
 from pydantic import ValidationError
 
 from letty.artifacts import (
@@ -20,6 +22,7 @@ from letty.artifacts import (
     ArtifactStore,
     ArtifactValidationError,
     FileSystemArtifactStore,
+    S3ArtifactStore,
     dump_manifest,
     load_manifest_text,
     sha256_hex,
@@ -425,6 +428,110 @@ def test_manifest_file_model_validation() -> None:
         ArtifactFile(path="data.bin", sha256="a" * 64, size_bytes=1, media_type=" ")
     with pytest.raises(ValidationError):
         ArtifactFile(path="data.bin", sha256="a" * 64, size_bytes=1, media_type=" text/plain")
+
+
+class FakeS3Client:
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+
+    @staticmethod
+    def _not_found() -> ClientError:
+        return ClientError(
+            {"Error": {"Code": "NoSuchKey", "Message": "missing"}},
+            "HeadObject",
+        )
+
+    def head_object(self, **kwargs: Any) -> dict[str, Any]:
+        key = kwargs["Key"]
+        if key not in self.objects:
+            raise self._not_found()
+        return {"ContentLength": len(self.objects[key])}
+
+    def put_object(self, **kwargs: Any) -> dict[str, Any]:
+        key = kwargs["Key"]
+        if kwargs.get("IfNoneMatch") == "*" and key in self.objects:
+            raise ClientError(
+                {"Error": {"Code": "PreconditionFailed", "Message": "exists"}},
+                "PutObject",
+            )
+        body = kwargs["Body"]
+        self.objects[key] = bytes(body)
+        return {}
+
+    def get_object(self, **kwargs: Any) -> dict[str, Any]:
+        key = kwargs["Key"]
+        if key not in self.objects:
+            raise self._not_found()
+        return {"Body": BytesIO(self.objects[key])}
+
+    def delete_object(self, **kwargs: Any) -> dict[str, Any]:
+        self.objects.pop(kwargs["Key"], None)
+        return {}
+
+    def delete_objects(self, **kwargs: Any) -> dict[str, Any]:
+        for item in kwargs["Delete"]["Objects"]:
+            self.objects.pop(item["Key"], None)
+        return {}
+
+    def list_objects_v2(self, **kwargs: Any) -> dict[str, Any]:
+        prefix = kwargs["Prefix"]
+        keys = sorted(key for key in self.objects if key.startswith(prefix))
+        start = 0
+        token = kwargs.get("ContinuationToken")
+        if token is not None:
+            start = int(token)
+        page = keys[start:start + 100]
+        next_start = start + 100
+        return {
+            "Contents": [{"Key": key} for key in page],
+            "IsTruncated": next_start < len(keys),
+            "NextContinuationToken": str(next_start) if next_start < len(keys) else None,
+        }
+
+
+def test_s3_artifact_store_roundtrip_resolve_verify_and_immutability() -> None:
+    client = FakeS3Client()
+    store = S3ArtifactStore("letty-artifacts", prefix="offline", client=client)
+    manifest = store.publish(
+        kind="film_catalogue",
+        version="v1",
+        files={"films.json": b'[{"tmdb_id":1}]'},
+        metadata={"film_count": 1},
+        media_types={"films.json": "application/json"},
+        created_at=CREATED,
+        expires_at=EXPIRES,
+    )
+
+    assert isinstance(store, ArtifactStore)
+    assert store.get_manifest("film_catalogue", "v1") == manifest
+    assert store.read_bytes("film_catalogue", "v1", "films.json") == b'[{"tmdb_id":1}]'
+    assert store.verify("film_catalogue", "v1") == manifest
+    assert store.resolve("film_catalogue", now=CREATED + timedelta(days=1)) == manifest
+    with pytest.raises(ArtifactAlreadyExistsError):
+        store.publish(
+            kind="film_catalogue",
+            version="v1",
+            files={"films.json": b"changed"},
+            created_at=CREATED,
+            expires_at=EXPIRES,
+        )
+
+
+def test_s3_artifact_store_detects_tampering_and_expiry() -> None:
+    client = FakeS3Client()
+    store = S3ArtifactStore("letty-artifacts", client=client)
+    store.publish(
+        kind="film_catalogue",
+        version="v1",
+        files={"films.json": b'[{"tmdb_id":1}]'},
+        created_at=CREATED,
+        expires_at=EXPIRES,
+    )
+    client.objects["artifacts/film_catalogue/v1/films.json"] = b"tampered"
+    with pytest.raises(ArtifactIntegrityError):
+        store.verify("film_catalogue", "v1")
+    with pytest.raises(ArtifactExpiredError):
+        store.resolve("film_catalogue", now=EXPIRES)
 
 
 def test_load_manifest_rejects_invalid_json_values() -> None:

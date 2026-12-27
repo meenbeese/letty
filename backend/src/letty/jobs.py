@@ -6,7 +6,12 @@ from redis import Redis
 from rq import Queue, Retry
 from sqlalchemy.orm import Session, sessionmaker
 
-from letty.artifacts import ArtifactError, FileSystemArtifactStore
+from letty.artifacts import (
+    ArtifactError,
+    ArtifactStore,
+    FileSystemArtifactStore,
+    S3ArtifactStore,
+)
 from letty.candidates import CandidatePoolConfig
 from letty.catalogue import LoadedCatalogue, load_catalogue_artifact
 from letty.cf import LoadedSvdppItemFactors, load_svdpp_item_factors
@@ -47,6 +52,21 @@ class QueueUnavailableError(RuntimeError):
 def _job_session_factory(database_url: str) -> sessionmaker[Session]:
     engine = build_engine(database_url)
     return build_session_factory(engine)
+
+
+def _artifact_store(settings: Settings) -> ArtifactStore:
+    if settings.artifact_store == "s3":
+        if not settings.artifact_s3_bucket:
+            raise ArtifactError(
+                "LETTY_ARTIFACT_S3_BUCKET is required when artifact_store=s3"
+            )
+        return S3ArtifactStore(
+            settings.artifact_s3_bucket,
+            prefix=settings.artifact_s3_prefix,
+            endpoint_url=settings.artifact_s3_endpoint_url,
+            region_name=settings.artifact_s3_region,
+        )
+    return FileSystemArtifactStore(settings.artifact_dir)
 
 
 def enqueue_matching(session_id: str, settings: Settings) -> None:
@@ -123,7 +143,7 @@ def match_session_job(session_id: str) -> None:
 
 def _load_worker_catalogue(settings: Settings) -> LoadedCatalogue:
     try:
-        store = FileSystemArtifactStore(settings.artifact_dir)
+        store = _artifact_store(settings)
         return load_catalogue_artifact(store)
     except ArtifactError as exc:
         raise RecommendationsUnavailableError(
@@ -133,7 +153,7 @@ def _load_worker_catalogue(settings: Settings) -> LoadedCatalogue:
 
 def _load_worker_svdpp(settings: Settings) -> LoadedSvdppItemFactors | None:
     try:
-        store = FileSystemArtifactStore(settings.artifact_dir)
+        store = _artifact_store(settings)
         return load_svdpp_item_factors(store)
     except ArtifactError:
         return None
@@ -141,7 +161,7 @@ def _load_worker_svdpp(settings: Settings) -> LoadedSvdppItemFactors | None:
 
 def _load_worker_reliability_curve(settings: Settings) -> ReliabilityCurve:
     try:
-        store = FileSystemArtifactStore(settings.artifact_dir)
+        store = _artifact_store(settings)
         return load_reliability_curve(store).curve
     except ArtifactError as exc:
         raise RecommendationsUnavailableError(
