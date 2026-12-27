@@ -130,7 +130,7 @@ def _user_films() -> list[UserFilmStub]:
         UserFilmStub(tmdb_id=2, rating=3.5, watched=True, seen=True),
         # Watched-only: excluded, not a seed.
         UserFilmStub(tmdb_id=5, watched=True, seen=True),
-        # Watchlist-only: excluded filter, not a positive signal or seed.
+        # Watchlist-only: still eligible as a recommendation, but never a positive signal or seed.
         UserFilmStub(tmdb_id=6, watchlist=True),
         # Unmatched row cannot match or seed a TMDB ID.
         UserFilmStub(tmdb_id=None, rating=5.0, watchlist=True),
@@ -144,11 +144,11 @@ def test_candidate_pool_applies_exclusions_vote_floor_and_neighbour_sources(
 
     assert pool.catalogue_version == "cat-v1"
     assert pool.seed_tmdb_ids == (1, 4)
-    assert pool.excluded_tmdb_ids == frozenset({1, 2, 4, 5, 6})
+    assert pool.excluded_tmdb_ids == frozenset({1, 2, 4, 5})
     assert pool.min_vote_count == 50
     assert pool.neighbour_min_rating == 4.0
     assert len(pool) == len(pool.candidates)
-    assert pool.tmdb_ids == (3, 7, 8, 9, 99)
+    assert pool.tmdb_ids == (3, 6, 7, 8, 9, 99)
 
     gamma = pool.candidate_for(3)
     assert gamma is not None
@@ -176,6 +176,11 @@ def test_candidate_pool_applies_exclusions_vote_floor_and_neighbour_sources(
     assert epsilon.sources == ("catalogue",)
     assert epsilon.base_pool is True
 
+    watchlist = pool.candidate_for(6)
+    assert watchlist is not None
+    assert watchlist.base_pool is True
+    assert watchlist.sources == ("catalogue", "recommendation")
+
     zeta = pool.candidate_for(9)
     assert zeta is not None
     assert zeta.sources == ("catalogue", "recommendation")
@@ -199,8 +204,7 @@ def test_candidate_pool_applies_exclusions_vote_floor_and_neighbour_sources(
     assert pool.candidate_for(1) is None
     assert pool.candidate_for(2) is None
     assert pool.candidate_for(5) is None
-    assert pool.candidate_for(6) is None
-    assert [candidate.tmdb_id for candidate in pool.scorable_candidates] == [3, 7, 8, 9]
+    assert [candidate.tmdb_id for candidate in pool.scorable_candidates] == [3, 6, 7, 8, 9]
 
 
 def test_candidate_pool_config_changes_floor_and_seed_threshold(
@@ -243,7 +247,7 @@ def test_candidate_pool_cf_hook_respects_seed_threshold_ranking_and_exclusions(
         },
     )
 
-    assert pool.tmdb_ids == (3, 7, 8, 9, 99, 106, 107)
+    assert pool.tmdb_ids == (3, 6, 7, 8, 9, 99, 106, 107)
 
     external = pool.candidate_for(99)
     assert external is not None
@@ -271,7 +275,9 @@ def test_candidate_pool_cf_hook_respects_seed_threshold_ranking_and_exclusions(
 
     assert pool.candidate_for(200) is None
     assert pool.candidate_for(201) is None
-    assert pool.candidate_for(6) is None
+    watchlist = pool.candidate_for(6)
+    assert watchlist is not None
+    assert watchlist.cf_evidence == (CfEvidence(source_tmdb_id=4, rank=3),)
 
 
 def test_candidate_pool_optional_filters(catalogue: LoadedCatalogue) -> None:

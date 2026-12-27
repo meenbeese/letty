@@ -22,7 +22,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] Strict TMDB matcher: unique title + year (±1), original title, never guess
 - [x] Ambiguous/unmatched review queue with candidate snapshots
 - [x] Manual match confirmation endpoint (validated against stored candidates only)
-- [x] Seen/watched-only and watchlist exclusion semantics
+- [x] Seen/watched-only exclusions; watchlist is not an algorithm input
 - [x] Inline matching and RQ enqueue path (Redis worker path needs an integration test with Redis)
 - [ ] Live TMDB smoke test with a real API token
 - [ ] Next.js ZIP parser (JSZip + PapaParse) and manual match UI
@@ -72,7 +72,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 ## M5 — Candidate generation, ranking, diversity, and serving
 **Outcome:** A ready session serves a top-20 list with capped percentages, ranges, and evidence.
 
-- [x] Candidate pool (seen/watchlist excluded, vote floor, neighbours, CF top items of ≥4★ films)
+- [x] Candidate pool (seen/watched excluded, watchlist ignored, vote floor, neighbours, CF top items of ≥4★ films)
 - [x] Batch scoring and diversity caps (genre/franchise/director)
 - [x] Optional recommendation filters
 - [x] Evidence generation (strongest feature contributions, nearest rated films)

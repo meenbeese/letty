@@ -251,7 +251,7 @@ def test_get_recommendations_builds_lazily_and_serves_cached_run(
     assert len(items) == 20
     assert [item["position"] for item in items] == list(range(1, 21))
     assert len({item["tmdb_id"] for item in items}) == 20
-    assert all(31 <= item["tmdb_id"] <= 58 for item in items)
+    assert all(31 <= item["tmdb_id"] <= 60 for item in items)
     scores = [item["score"] for item in items]
     assert scores == sorted(scores, reverse=True)
     assert all(0.0 <= score <= 1.0 for score in scores)
@@ -425,7 +425,7 @@ def test_feedback_updates_recommendation_without_changing_ratings(
     first_id = items[0]["tmdb_id"]
     second_id = items[1]["tmdb_id"]
     third_id = items[2]["tmdb_id"]
-    assert first_id in range(31, 59)
+    assert first_id in range(31, 61)
 
     seen = client.post(
         f"/sessions/{session_id}/feedback",
@@ -480,7 +480,9 @@ def test_feedback_updates_recommendation_without_changing_ratings(
         assert row.feedback_at is not None
 
         film = db.scalars(select(UserFilm).where(UserFilm.tmdb_id == first_id)).first()
-        assert film is None
+        if film is not None:
+            assert film.rating is None
+            assert film.watchlist is True
         assert len(db.scalars(select(UserFilm)).all()) == len(_user_specs())
 
 

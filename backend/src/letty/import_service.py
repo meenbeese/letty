@@ -73,7 +73,7 @@ def _merge_upload(payload: UploadRatingsIn) -> list[_MergedRow]:
         entry(watched_row.title, watched_row.year).watched = True
 
     for watchlist_row in payload.watchlist:
-        # Watchlist membership is a filter flag only; it does not imply watching or liking.
+        # Preserve the import flag without treating watchlist membership as model input.
         entry(watchlist_row.title, watchlist_row.year).watchlist = True
 
     return list(merged.values())

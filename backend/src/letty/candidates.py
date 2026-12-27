@@ -6,8 +6,8 @@ Candidates come from three sources:
 * TMDB similar/recommendation neighbours of the user's >=4-star films,
 * optional collaborative-filtering top items for those same >=4-star films.
 
-Seen films (rated, watched, or explicitly marked seen) and watchlist films are never
-candidates. Watchlist membership is only an exclusion filter; it is never a positive signal.
+Seen films (rated, watched, or explicitly marked seen) are never candidates. Watchlist
+membership does not affect training or candidate generation.
 """
 
 from __future__ import annotations
@@ -31,7 +31,6 @@ class UserFilmLike(Protocol):
     rating: float | None
     watched: bool
     seen: bool
-    watchlist: bool
 
 
 def _is_valid_tmdb_id(value: object) -> bool:
@@ -242,7 +241,7 @@ def generate_candidate_pool(
 
     ``cf_top_items`` maps a liked seed film's TMDB ID to that seed's ordered CF top-item TMDB
     IDs. Only seeds at or above ``neighbour_min_rating`` are used, and CF targets still obey
-    seen/watchlist exclusion and can carry a catalogue feature row when present.
+    seen exclusion and can carry a catalogue feature row when present.
     """
     resolved = config if config is not None else CandidatePoolConfig()
     catalogue_by_id = {film.tmdb_id: (index, film) for index, film in enumerate(catalogue.films)}
@@ -255,7 +254,7 @@ def generate_candidate_pool(
             continue
         assert isinstance(tmdb_id, int)
         has_rating = user_film.rating is not None
-        if user_film.seen or user_film.watched or has_rating or user_film.watchlist:
+        if user_film.seen or user_film.watched or has_rating:
             excluded.add(tmdb_id)
         rating = user_film.rating
         if (

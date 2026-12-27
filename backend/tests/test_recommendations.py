@@ -318,8 +318,8 @@ def test_build_and_persist_content_recommendations(
     assert len(card["content"]["outer_selected_cs"]) == 5
     assert card["hybrid"]["eligible"] is False
     assert card["ranking"]["top_n"] == 20
-    assert metadata["candidate_pool"]["candidate_count"] == 29
-    assert metadata["candidate_pool"]["scorable_count"] == 28
+    assert metadata["candidate_pool"]["candidate_count"] == 30
+    assert metadata["candidate_pool"]["scorable_count"] == 29
     assert metadata["candidate_pool"]["unscorable_count"] == 1
     assert metadata["training"] == {
         "ratings": 30,
@@ -331,7 +331,7 @@ def test_build_and_persist_content_recommendations(
     assert len(metadata["training"]["outer_selected_cs"]) == 5
     assert metadata["calibration"]["n_scores"] == 30
     assert metadata["calibration"]["prior_strength"] == 20.0
-    assert metadata["ranking"]["scored_count"] == 28
+    assert metadata["ranking"]["scored_count"] == 29
     assert metadata["ranking"]["returned_count"] == 20
 
     items = sorted(run.recommendations, key=lambda item: item.position)
@@ -342,9 +342,9 @@ def test_build_and_persist_content_recommendations(
     assert scores == sorted(scores, reverse=True)
     assert all(0.0 <= score <= 1.0 for score in scores)
 
-    excluded_ids = {*range(1, 31), 40, 45, 5000, 999}
+    excluded_ids = {*range(1, 31), 40, 5000, 999}
     assert not ({item.tmdb_id for item in items} & excluded_ids)
-    high_available = set(range(31, 46)) - {40, 45}
+    high_available = set(range(31, 46)) - {40}
     assert {item.tmdb_id for item in items[: len(high_available)]} == high_available
     assert sum(item.score for item in items[: len(high_available)]) > sum(
         item.score for item in items[len(high_available) :]

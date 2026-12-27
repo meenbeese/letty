@@ -38,7 +38,7 @@ Main backend areas:
 
 - Anonymous session and normalized rating/watch/watchlist upload APIs.
 - Strict TMDB title/year matching with a manual review queue.
-- Seen and watchlist exclusions without using watched-only rows as ratings.
+- Seen exclusions without treating watchlist rows as ratings or candidate filters.
 - Versioned TMDB catalogue, reliability curve, and MovieLens SVD++ artifacts.
 - Sparse film features with configurable frequency floors.
 - Per-user L2 logistic model with nested 5-fold regularization selection.
