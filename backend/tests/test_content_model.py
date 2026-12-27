@@ -96,6 +96,54 @@ def test_minimum_size_user_with_five_per_class_is_supported() -> None:
     assert len(fit.oof.outer_selected_cs) == 5
 
 
+def test_fully_separable_user_has_confident_out_of_fold_predictions() -> None:
+    n = 40
+    signal = np.array([-1.0] * 20 + [1.0] * 20)
+    y = np.array([0] * 20 + [1] * 20)
+    X = sparse.csr_matrix(np.column_stack([signal, np.zeros(n)]))
+
+    oof = nested_oof_probabilities(
+        X,
+        y,
+        c_grid=(0.01, 0.1, 1.0, 10.0),
+        outer_splits=5,
+        inner_splits=5,
+        seed=17,
+    )
+
+    assert oof.probabilities.shape == y.shape
+    assert np.all((oof.probabilities >= 0.0) & (oof.probabilities <= 1.0))
+    assert np.mean((oof.probabilities >= 0.5) == y) == 1.0
+    assert np.mean(oof.probabilities[:20]) < 0.1
+    assert np.mean(oof.probabilities[20:]) > 0.9
+    assert len(oof.outer_selected_cs) == 5
+
+
+def test_pure_noise_user_has_no_out_of_fold_signal() -> None:
+    rng = np.random.default_rng(12345)
+    n = 100
+    y = np.array([0, 1] * (n // 2), dtype=np.int64)
+    rng.shuffle(y)
+    X = sparse.csr_matrix(rng.normal(size=(n, 12)))
+
+    oof = nested_oof_probabilities(
+        X,
+        y,
+        c_grid=(0.01, 0.1, 1.0, 10.0),
+        outer_splits=5,
+        inner_splits=5,
+        seed=23,
+    )
+
+    accuracy = float(np.mean((oof.probabilities >= 0.5) == y))
+    correlation = float(np.corrcoef(oof.probabilities, y)[0, 1])
+    assert oof.probabilities.shape == y.shape
+    assert np.all((oof.probabilities >= 0.0) & (oof.probabilities <= 1.0))
+    assert abs(accuracy - 0.5) < 0.2
+    assert abs(correlation) < 0.25
+    assert log_loss(y, oof.probabilities, labels=[0, 1]) < 0.75
+
+
 def test_outer_fold_target_is_never_used_for_training() -> None:
     """Unique one-hot rows make leakage obvious: in-fold fitting would score near-perfectly."""
     n = 60

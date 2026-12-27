@@ -45,6 +45,7 @@ Main backend areas:
 - Sparse film features with configurable frequency floors.
 - Per-user L2 logistic model with nested 5-fold regularization selection.
 - Nested out-of-fold isotonic calibration and shrinkage toward a global reliability curve.
+- Dedicated regression fixtures cover fully separable and pure-noise content users.
 - Ridge SVD++ fold-in for users with at least 10 mapped ratings.
 - Regularized logistic hybrid stacker with shrinkage toward content-only or the 50/50 blend.
 - Candidate vote floors, TMDB neighbour edges, diversity caps, evidence, top-20 persistence, and feedback.

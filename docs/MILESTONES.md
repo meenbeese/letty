@@ -51,7 +51,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] Nested out-of-fold score generation (inner folds adapt down from 5 only when an outer-train fold has fewer minority rows)
 - [x] Leakage-guard test: unique one-hot rows show no in-fold target leakage
 - [x] Per-user model card/debug summary persisted with job metadata
-- [ ] Dedicated tests for a fully separable user and a pure-noise user beyond the existing synthetic fixtures
+- [x] Dedicated tests for a fully separable user and a pure-noise user beyond the existing synthetic fixtures
 
 **Exit check:** Nested CV never trains on the fold it scores; tests fail if it does. (Satisfied by `test_outer_fold_target_is_never_used_for_training`.)
 
