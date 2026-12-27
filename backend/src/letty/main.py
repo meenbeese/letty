@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from letty.api import router
+from letty.config import Settings, get_settings
+from letty.db import build_engine, build_session_factory
+from letty.import_service import (
+    MatchCorrectionError,
+    SessionNotFoundError,
+    UploadLimitError,
+)
+from letty.jobs import QueueUnavailableError
+from letty.models import Base
+from letty.schemas import HealthOut
+from letty.tmdb import (
+    TmdbClient,
+    TmdbError,
+    TmdbNotConfiguredError,
+    build_tmdb_client,
+)
+
+_UNSET = object()
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    tmdb_client: object = _UNSET,
+) -> FastAPI:
+    """Build the API app. Tests inject a fake TMDB client and a SQLite URL."""
+    resolved_settings = settings or get_settings()
+    engine = build_engine(resolved_settings.database_url)
+    session_factory = build_session_factory(engine)
+    Base.metadata.create_all(bind=engine)
+
+    if tmdb_client is _UNSET:
+        resolved_client: TmdbClient | None = build_tmdb_client(resolved_settings)
+    else:
+        resolved_client = tmdb_client  # type: ignore[assignment]
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        yield
+        engine.dispose()
+
+    app = FastAPI(
+        title="Letty API",
+        version="0.1.0",
+        description=(
+            "Predicts P(rating >= 3.5) for unseen films from a parsed Letterboxd export. "
+            "This product uses the TMDB API but is not endorsed or certified by TMDB."
+        ),
+        lifespan=lifespan,
+    )
+    app.state.settings = resolved_settings
+    app.state.engine = engine
+    app.state.session_factory = session_factory
+    app.state.tmdb_client = resolved_client
+
+    if resolved_settings.cors_origin_list:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=resolved_settings.cors_origin_list,
+            allow_credentials=False,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Content-Type"],
+        )
+
+    @app.exception_handler(SessionNotFoundError)
+    async def _session_not_found(_request: Request, exc: SessionNotFoundError) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": "session not found"})
+
+    @app.exception_handler(MatchCorrectionError)
+    async def _bad_correction(_request: Request, exc: MatchCorrectionError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+    @app.exception_handler(UploadLimitError)
+    async def _upload_limit(_request: Request, exc: UploadLimitError) -> JSONResponse:
+        return JSONResponse(status_code=413, content={"detail": str(exc)})
+
+    @app.exception_handler(TmdbNotConfiguredError)
+    async def _tmdb_not_configured(
+        _request: Request, exc: TmdbNotConfiguredError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+    @app.exception_handler(TmdbError)
+    async def _tmdb_error(_request: Request, exc: TmdbError) -> JSONResponse:
+        return JSONResponse(status_code=502, content={"detail": str(exc)})
+
+    @app.exception_handler(QueueUnavailableError)
+    async def _queue_unavailable(_request: Request, exc: QueueUnavailableError) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+    app.include_router(router)
+
+    @app.get("/health", response_model=HealthOut, tags=["system"])
+    def health() -> HealthOut:
+        return HealthOut(
+            environment=resolved_settings.environment,
+            tmdb_configured=resolved_client is not None,
+        )
+
+    return app
+
+
+# Run with: uvicorn letty.main:create_app --factory --reload
