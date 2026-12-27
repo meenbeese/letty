@@ -75,7 +75,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] Candidate pool (seen/watchlist excluded, vote floor, neighbours, CF top items of ≥4★ films)
 - [x] Batch scoring and diversity caps (genre/franchise/director)
 - [ ] Optional recommendation filters
-- [ ] Evidence generation (strongest feature contributions, nearest rated films)
+- [x] Evidence generation (strongest feature contributions, nearest rated films)
 - [x] Top-20 persistence and recommendation history
 - [x] Recommendation serving endpoint (`GET /sessions/{id}/recommendations`)
 - [x] Feedback endpoint (`seen` with optional rating; `not_interested` stored separately)

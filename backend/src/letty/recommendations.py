@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 import numpy as np
 from scipy import sparse
+from sklearn.metrics.pairwise import cosine_similarity
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -55,6 +56,7 @@ CONTENT_MODEL_FAMILY = "content-only-v1"
 RECOMMENDATION_SCHEMA_VERSION = "content-recommendations-v1"
 MAX_FEATURE_REASONS = 3
 MAX_NEIGHBOUR_REASONS = 3
+MAX_RATED_REASONS = 3
 
 DEFAULT_MAX_PER_GENRE = 3
 DEFAULT_MAX_PER_COLLECTION = 1
@@ -352,11 +354,59 @@ def _film_metadata(candidate: Candidate) -> dict[str, Any]:
     }
 
 
+def _nearest_rated_films(
+    candidate: Candidate,
+    catalogue: LoadedCatalogue,
+    user_films: Sequence[UserFilmLike],
+    *,
+    top_k: int = MAX_RATED_REASONS,
+) -> list[tuple[int, float]]:
+    """Return cosine-nearest rated catalogue films in deterministic order."""
+    if candidate.catalogue_index is None:
+        return []
+    index_by_tmdb = {
+        film.tmdb_id: index for index, film in enumerate(catalogue.films)
+    }
+    rated_indices: list[int] = []
+    rated_ids: list[int] = []
+    for user_film in user_films:
+        tmdb_id = user_film.tmdb_id
+        rating = user_film.rating
+        if (
+            not _is_valid_tmdb_id(tmdb_id)
+            or tmdb_id == candidate.tmdb_id
+            or rating is None
+            or isinstance(rating, bool)
+            or not math.isfinite(rating)
+        ):
+            continue
+        assert isinstance(tmdb_id, int)
+        index = index_by_tmdb.get(tmdb_id)
+        if index is not None:
+            rated_indices.append(index)
+            rated_ids.append(tmdb_id)
+    if not rated_indices:
+        return []
+
+    rated_matrix = catalogue.feature_matrix[rated_indices]
+    candidate_row = catalogue.feature_matrix[candidate.catalogue_index]
+    similarities = np.asarray(
+        cosine_similarity(rated_matrix, candidate_row),
+        dtype=np.float64,
+    ).reshape(-1)
+    ranked = sorted(
+        zip(rated_ids, similarities, strict=True),
+        key=lambda item: (-float(item[1]), item[0]),
+    )
+    return [(tmdb_id, float(similarity)) for tmdb_id, similarity in ranked[:top_k]]
+
+
 def _recommendation_reasons(
     candidate: Candidate,
     *,
     catalogue: LoadedCatalogue,
     fit: CalibratedContentFit,
+    user_films: Sequence[UserFilmLike],
     source_titles: dict[int, str],
     source_ratings: dict[int, float],
 ) -> tuple[dict[str, Any], ...]:
@@ -391,6 +441,37 @@ def _recommendation_reasons(
                 "kind": "neighbour",
                 "label": f"TMDB {edge.kind} from {source_label}",
                 "detail": "; ".join(detail_parts),
+                "weight": None,
+            }
+        )
+
+    for tmdb_id, similarity in _nearest_rated_films(
+        candidate,
+        catalogue,
+        user_films,
+    ):
+        title = source_titles.get(tmdb_id, f"film {tmdb_id}")
+        rating = source_ratings.get(tmdb_id)
+        detail_parts = [f"cosine similarity {similarity:.3f}", f"source_tmdb_id={tmdb_id}"]
+        if rating is not None:
+            detail_parts.append(f"rated {rating:g}★")
+        reasons.append(
+            {
+                "kind": "rated",
+                "label": f"Similar to rated film {title}",
+                "detail": "; ".join(detail_parts),
+                "weight": similarity,
+            }
+        )
+
+    for evidence in candidate.cf_evidence[:MAX_NEIGHBOUR_REASONS]:
+        source_title = source_titles.get(evidence.source_tmdb_id)
+        source_label = source_title or f"film {evidence.source_tmdb_id}"
+        reasons.append(
+            {
+                "kind": "cf",
+                "label": f"Collaborative top item from {source_label}",
+                "detail": f"rank={evidence.rank}; source_tmdb_id={evidence.source_tmdb_id}",
                 "weight": None,
             }
         )
@@ -562,6 +643,7 @@ def build_content_recommendations(
                     candidate,
                     catalogue=catalogue,
                     fit=fit,
+                    user_films=films,
                     source_titles=source_titles,
                     source_ratings=source_ratings,
                 ),

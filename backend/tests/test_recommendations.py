@@ -373,6 +373,10 @@ def test_build_and_persist_content_recommendations(
         reason["kind"] == "feature" and reason["label"] == "genre:Loved"
         for reason in top.reasons
     )
+    assert any(reason["kind"] == "rated" for reason in top.reasons)
+    rated_reasons = [reason for reason in top.reasons if reason["kind"] == "rated"]
+    assert rated_reasons[0]["weight"] is not None
+    assert "cosine similarity" in (rated_reasons[0]["detail"] or "")
 
     candidate_31 = next(item for item in items if item.tmdb_id == 31)
     neighbour_reasons = [

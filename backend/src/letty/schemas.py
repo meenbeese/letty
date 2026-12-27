@@ -134,7 +134,7 @@ class ConfirmMatchesIn(StrictModel):
 
 
 class ReasonOut(BaseModel):
-    kind: Literal["feature", "neighbour", "prior", "cf"]
+    kind: Literal["feature", "neighbour", "rated", "prior", "cf"]
     label: str
     detail: str | None = None
     weight: float | None = None
