@@ -54,6 +54,7 @@ def _details(
     certification: str | None = "PG-13",
     vote_average: float | None = 7.5,
     vote_count: int | None = 1000,
+    poster_path: str | None = "/sample-poster.jpg",
 ) -> TmdbMovieDetails:
     return TmdbMovieDetails(
         tmdb_id=tmdb_id,
@@ -70,6 +71,7 @@ def _details(
         certification=certification,
         vote_average=vote_average,
         vote_count=vote_count,
+        poster_path=poster_path,
     )
 
 
@@ -239,6 +241,7 @@ def test_build_publish_and_load_catalogue_artifact(store: FileSystemArtifactStor
     assert loaded.films[0].runtime == 148
     assert loaded.films[0].vote_average == 8.4
     assert loaded.films[0].vote_count == 5000
+    assert loaded.films[0].poster_path == "/sample-poster.jpg"
     assert loaded.vectorizer.version == manifest.metadata["vectorizer_version"]
     assert loaded.vectorizer.n_features == manifest.metadata["n_features"]
 
@@ -327,6 +330,7 @@ def test_neighbour_lists_never_enter_films_vectorizer_or_features(
         "certification",
         "vote_average",
         "vote_count",
+        "poster_path",
     }
     assert not any(
         "similar" in key or "recommend" in key or "neighbour" in key

@@ -200,6 +200,7 @@ def _detail_payload() -> dict[str, object]:
         "original_language": "EN",
         "vote_average": 7.8,
         "vote_count": 12000,
+        "poster_path": "/d5NXSklXo0qyIYkgV94XAgMIckC.jpg",
         "release_dates": {
             "results": [
                 {
@@ -247,6 +248,7 @@ def test_movie_details_fetches_feature_fields_and_parses_them() -> None:
     assert details.original_language == "en"
     assert details.certification == "PG-13"
     assert details.vote_average == 7.8
+    assert details.poster_path == "/d5NXSklXo0qyIYkgV94XAgMIckC.jpg"
     assert details.vote_count == 12000
 
     request = requests[0]

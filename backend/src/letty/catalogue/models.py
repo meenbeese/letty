@@ -21,7 +21,8 @@ from letty.tmdb import TmdbMovieDetails
 
 CATALOGUE_ARTIFACT_KIND = "tmdb_film_catalogue"
 CATALOGUE_SCHEMA_VERSION = "tmdb-catalogue-v1"
-FILMS_SCHEMA_VERSION = "tmdb-catalogue-films-v1"
+FILMS_SCHEMA_VERSION = "tmdb-catalogue-films-v2"
+_LEGACY_FILMS_SCHEMA_VERSION = "tmdb-catalogue-films-v1"
 EDGES_SCHEMA_VERSION = "tmdb-catalogue-edges-v1"
 FILMS_FILENAME = "films.json"
 VECTORIZER_FILENAME = "vectorizer.json"
@@ -46,8 +47,10 @@ _FILM_RECORD_KEYS = frozenset(
         "certification",
         "vote_average",
         "vote_count",
+        "poster_path",
     }
 )
+_LEGACY_FILM_RECORD_KEYS = _FILM_RECORD_KEYS - {"poster_path"}
 _EDGE_RECORD_KEYS = frozenset({"source_tmdb_id", "target_tmdb_id", "kind"})
 
 
@@ -179,6 +182,7 @@ def film_from_details(details: TmdbMovieDetails) -> FilmFeatures:
         certification=details.certification,
         vote_average=details.vote_average,
         vote_count=details.vote_count,
+        poster_path=details.poster_path,
     )
 
 
@@ -217,8 +221,14 @@ def encode_films(films: Sequence[FilmFeatures]) -> bytes:
 
 
 def decode_films(payload: dict[str, Any]) -> tuple[FilmFeatures, ...]:
-    if payload.get("schema_version") != FILMS_SCHEMA_VERSION:
+    schema_version = payload.get("schema_version")
+    if schema_version not in {FILMS_SCHEMA_VERSION, _LEGACY_FILMS_SCHEMA_VERSION}:
         raise ArtifactIntegrityError("films payload has an unexpected schema_version")
+    record_keys = (
+        _LEGACY_FILM_RECORD_KEYS
+        if schema_version == _LEGACY_FILMS_SCHEMA_VERSION
+        else _FILM_RECORD_KEYS
+    )
     raw_films = payload.get("films")
     if not isinstance(raw_films, list) or not raw_films:
         raise ArtifactIntegrityError("films payload must contain a non-empty films list")
@@ -228,12 +238,12 @@ def decode_films(payload: dict[str, Any]) -> tuple[FilmFeatures, ...]:
     for index, item in enumerate(raw_films):
         if not isinstance(item, dict):
             raise ArtifactIntegrityError(f"film record {index} must be an object")
-        unknown = set(item) - _FILM_RECORD_KEYS
+        unknown = set(item) - record_keys
         if unknown:
             raise ArtifactIntegrityError(
                 f"film record {index} has unexpected fields: {', '.join(sorted(unknown))}"
             )
-        missing = _FILM_RECORD_KEYS - set(item)
+        missing = record_keys - set(item)
         if missing:
             raise ArtifactIntegrityError(
                 f"film record {index} is missing fields: {', '.join(sorted(missing))}"

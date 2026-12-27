@@ -25,6 +25,7 @@ class FilmFeatures:
     certification: str | None = None
     vote_average: float | None = None
     vote_count: int | None = None
+    poster_path: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -41,6 +42,7 @@ class FilmFeatures:
             "certification": self.certification,
             "vote_average": self.vote_average,
             "vote_count": self.vote_count,
+            "poster_path": self.poster_path,
         }
 
     @classmethod
@@ -83,6 +85,11 @@ class FilmFeatures:
             ),
             vote_average=optional_float(payload.get("vote_average")),
             vote_count=optional_int(payload.get("vote_count")),
+            poster_path=(
+                str(payload["poster_path"]).strip()
+                if isinstance(payload.get("poster_path"), str) and payload["poster_path"].strip()
+                else None
+            ),
         )
 
 

@@ -48,6 +48,7 @@ def _details(
         certification="PG-13",
         vote_average=vote_average,
         vote_count=vote_count,
+        poster_path=f"/poster-{tmdb_id}.jpg",
     )
 
 
@@ -265,6 +266,7 @@ def test_get_recommendations_builds_lazily_and_serves_cached_run(
         assert item["film_metadata"]["tmdb_url"] == (
             f"https://www.themoviedb.org/movie/{item['tmdb_id']}"
         )
+        assert item["film_metadata"]["poster_path"] == f"/poster-{item['tmdb_id']}.jpg"
         assert isinstance(item["reasons"], list)
 
     assert any(
@@ -336,9 +338,13 @@ def test_get_recommendations_refuses_when_catalogue_is_unavailable(
 
 
 def test_get_recommendations_refuses_uncalibrated_percentages(
-    make_client: Any, catalogue: LoadedCatalogue
+    make_client: Any, catalogue: LoadedCatalogue, tmp_path: Path
 ) -> None:
-    client = make_client(catalogue=catalogue, reliability_curve=None)
+    client = make_client(
+        catalogue=catalogue,
+        reliability_curve=None,
+        artifact_dir=str(tmp_path / "artifacts"),
+    )
     session_id = _seed_session(client, _user_specs())
 
     response = client.get(f"/sessions/{session_id}/recommendations")

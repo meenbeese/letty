@@ -31,6 +31,7 @@ export default function Home() {
   const [uploading, setUploading] = useState(false);
   const [recommendations, setRecommendations] = useState<RecommendationItem[]>([]);
   const [feedbackRatings, setFeedbackRatings] = useState<Record<number, number>>({});
+  const [unavailablePosters, setUnavailablePosters] = useState<Record<number, true>>({});
 
   async function handleParse() {
     if (!file) return;
@@ -420,13 +421,19 @@ export default function Home() {
                     : null;
                 return (
                   <article className="recommendation-card" key={item.tmdb_id}>
-                    {posterPath ? (
+                    {posterPath && !unavailablePosters[item.tmdb_id] ? (
                       // TMDB poster assets are external and attributed below.
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={`https://image.tmdb.org/t/p/w342${posterPath}`}
                         alt={`Poster for ${item.title}`}
                         className="poster"
+                        onError={() =>
+                          setUnavailablePosters((current) => ({
+                            ...current,
+                            [item.tmdb_id]: true,
+                          }))
+                        }
                       />
                     ) : (
                       <div className="poster poster-placeholder" aria-hidden="true">
