@@ -8,6 +8,7 @@ import pytest
 from letty.artifacts import ArtifactFile, ArtifactManifest
 from letty.cf import (
     CF_MIN_MAPPED_RATINGS,
+    count_mapped_ratings,
     fold_in_svdpp,
     nested_cf_probabilities,
 )
@@ -74,6 +75,20 @@ def test_fold_in_requires_ten_mapped_ratings_and_rejects_absent_films() -> None:
     assert fit.user_factors.shape == (3,)
     assert np.isfinite(fit.predict_rating([1001, 1002])[0])
     assert np.isnan(fit.predict_rating([9999])[0])
+
+
+def test_fold_in_counts_only_artifact_mapped_ratings() -> None:
+    artifact = _synthetic_artifact()
+    ids = list(range(1001, 1010)) + [9999]
+    ratings = [3.0] * 10
+
+    assert count_mapped_ratings(artifact, ids, ratings) == 9
+    assert fold_in_svdpp(artifact, ids, ratings) is None
+    assert count_mapped_ratings(
+        artifact,
+        ids + [1010],
+        ratings + [4.0],
+    ) == 10
 
 
 def test_fold_in_ridge_validation() -> None:

@@ -55,6 +55,8 @@ class SvdppFoldInFit:
             implicit_mean = np.zeros(self.user_factors.size, dtype=np.float64)
 
         for position, tmdb_id in enumerate(ids):
+            if isinstance(tmdb_id, bool) or not isinstance(tmdb_id, (int, np.integer)):
+                continue
             index = lookup.get(int(tmdb_id))
             if index is None:
                 continue
@@ -92,30 +94,32 @@ def fold_in_svdpp(
             or tmdb_id <= 0
             or isinstance(rating, bool)
             or not math.isfinite(rating)
+            or not 0.5 <= float(rating) <= 5.0
         ):
             continue
         mapped[tmdb_id] = float(rating)
-    if len(mapped) < CF_MIN_MAPPED_RATINGS:
+
+    mapped_items: dict[int, tuple[int, float]] = {}
+    for tmdb_id, rating in mapped.items():
+        item_index = artifact.item_index(tmdb_id)
+        if item_index is not None:
+            mapped_items[tmdb_id] = (item_index, rating)
+    if len(mapped_items) < CF_MIN_MAPPED_RATINGS:
         return None
 
     rows: list[np.ndarray] = []
     targets: list[float] = []
-    for tmdb_id, rating in mapped.items():
-        item_index = artifact.item_index(tmdb_id)
-        if item_index is None:
-            continue
+    implicit_rows = [
+        artifact.implicit_factors[item_index]
+        for item_index, _ in mapped_items.values()
+    ]
+    implicit_mean = (
+        np.sum(np.asarray(implicit_rows), axis=0) / math.sqrt(len(implicit_rows))
+        if implicit_rows
+        else np.zeros(artifact.factor_count, dtype=np.float64)
+    )
+    for _tmdb_id, (item_index, rating) in mapped_items.items():
         item_vector = artifact.item_factors[item_index]
-        implicit_mean = np.zeros(artifact.factor_count, dtype=np.float64)
-        if len(mapped) > 0:
-            implicit_rows = [
-                artifact.implicit_factors[index]
-                for rid, _ in mapped.items()
-                if (index := artifact.item_index(rid)) is not None
-            ]
-            if implicit_rows:
-                implicit_mean = (
-                    np.sum(np.asarray(implicit_rows), axis=0) / math.sqrt(len(mapped))
-                )
         target = (
             rating
             - artifact.global_mean
@@ -145,12 +149,36 @@ def fold_in_svdpp(
         implicit_factors=artifact.implicit_factors,
         tmdb_ids=artifact.tmdb_ids,
         user_factors=user_factors,
-        rated_tmdb_ids=tuple(mapped),
-        rated_count=len(mapped),
+        rated_tmdb_ids=tuple(mapped_items),
+        rated_count=len(mapped_items),
         mapped_count=len(rows),
         ridge_strength=ridge_strength,
     )
     return fit
+
+
+def count_mapped_ratings(
+    artifact: LoadedSvdppItemFactors,
+    rated_tmdb_ids: Sequence[int],
+    ratings: Sequence[float],
+) -> int:
+    """Count valid ratings that have a row in the frozen item-factor artifact."""
+    if len(rated_tmdb_ids) != len(ratings):
+        raise ValueError("rated_tmdb_ids and ratings must have the same length")
+    mapped: set[int] = set()
+    for tmdb_id, rating in zip(rated_tmdb_ids, ratings, strict=True):
+        if (
+            isinstance(tmdb_id, bool)
+            or not isinstance(tmdb_id, int)
+            or tmdb_id <= 0
+            or isinstance(rating, bool)
+            or not math.isfinite(rating)
+            or not 0.5 <= float(rating) <= 5.0
+        ):
+            continue
+        if artifact.item_index(tmdb_id) is not None:
+            mapped.add(tmdb_id)
+    return len(mapped)
 
 
 def cf_probability(rating: float) -> float:

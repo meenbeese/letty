@@ -12,6 +12,7 @@ from letty.cf.foldin import (
     CfIneligibleError,
     SvdppFoldInFit,
     cf_probability,
+    count_mapped_ratings,
     fold_in_svdpp,
     nested_cf_probabilities,
 )
@@ -67,6 +68,7 @@ __all__ = [
     "SvdppTrainingError",
     "SvdppFoldInFit",
     "cf_probability",
+    "count_mapped_ratings",
     "fold_in_svdpp",
     "nested_cf_probabilities",
     "build_svdpp_item_factors_artifact",
