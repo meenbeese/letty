@@ -30,44 +30,31 @@ export default function Home() {
   const [feedbackRatings, setFeedbackRatings] = useState<Record<number, number>>({});
   const [unavailablePosters, setUnavailablePosters] = useState<Record<number, true>>({});
 
-  async function handleParse() {
+  async function handleUpload() {
     if (!file) return;
     setError("");
-    setStatus("Parsing in browser...");
+    setParsed(null);
+    setUploading(true);
+    setStatus("Parsing export locally...");
     setProgress(0.05);
     try {
-      const result = await parseLetterboxdExport(file, setProgress);
-      setParsed(result);
-      setStatus(
-        `${result.ratings.length} ratings, ${result.watched.length} watched, ${result.watchlist.length} watchlist rows`,
-      );
-    } catch (caught) {
-      setParsed(null);
-      setError(caught instanceof Error ? caught.message : "Could not parse export.");
-      setStatus("");
-    }
-  }
-
-  async function handleUpload() {
-    if (!parsed) return;
-    setError("");
-    setUploading(true);
-    setStatus("Creating session...");
-    try {
+      const parsedExport = await parseLetterboxdExport(file, setProgress);
+      setParsed(parsedExport);
+      setStatus("Creating session...");
       const session = await createSession();
       setSession(session);
       setMatchItems([]);
       setUnsupportedItems([]);
       setRecommendations([]);
       setStatus("Uploading normalized rows...");
-      const result = await uploadNormalizedRows(session.id, parsed);
+      const result = await uploadNormalizedRows(session.id, parsedExport);
       setSession(result.session);
       setStatus(
-        `Uploaded ${result.counts.rated ?? parsed.ratings.length} ratings and ${result.counts.seen ?? parsed.watched.length} watched rows.`,
+        `Uploaded ${result.counts.rated ?? parsedExport.ratings.length} ratings and ${result.counts.seen ?? parsedExport.watched.length} watched rows.`,
       );
       await pollUntilMatched(session.id);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not upload rows.");
+      setError(caught instanceof Error ? caught.message : "Could not import export.");
       setStatus("");
     } finally {
       setUploading(false);
@@ -193,9 +180,10 @@ export default function Home() {
       <section className="panel">
         <p className="eyebrow">Letty</p>
         <h1>Import a Letterboxd export</h1>
+        <p className="privacy-note">On-device import · Local-first · Private by design</p>
         <p className="lede">
-          The ZIP and CSV files are read locally. Only normalized title, year, rating,
-          watched, and watchlist rows are sent to the API.
+          Your ZIP is parsed on this device. Only normalized film details are sent to your
+          configured API; TMDB receives title and year searches for matching.
         </p>
 
         <label className="file-picker" htmlFor="letterboxd-export">
@@ -215,11 +203,8 @@ export default function Home() {
         </label>
 
         <div className="actions">
-          <button type="button" onClick={handleParse} disabled={!file || uploading}>
-            Parse locally
-          </button>
-          <button type="button" onClick={handleUpload} disabled={!parsed || uploading}>
-            Create session and upload
+          <button type="button" onClick={handleUpload} disabled={!file || uploading}>
+            Parse and upload
           </button>
         </div>
 

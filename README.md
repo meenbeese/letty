@@ -34,33 +34,6 @@ Main backend areas:
 - `candidates.py`, `recommendations.py`: candidate generation, ranking, evidence, persistence, and feedback.
 - `jobs.py`: inline and RQ job orchestration.
 
-## Current implementation
-
-- Anonymous session and normalized rating/watch/watchlist upload APIs.
-- Strict TMDB title/year matching with a manual review queue.
-- Seen exclusions without treating watchlist rows as ratings or candidate filters.
-- Versioned TMDB catalogue, reliability curve, and MovieLens SVD++ artifacts.
-- Sparse film features with configurable frequency floors.
-- Per-user L2 logistic model with nested 5-fold regularization selection.
-- Nested out-of-fold isotonic calibration and shrinkage toward a global reliability curve.
-- Dedicated regression fixtures cover fully separable and pure-noise content users.
-- Ridge SVD++ fold-in for users with at least 10 mapped ratings.
-- Regularized logistic hybrid stacker with shrinkage toward content-only or the 50/50 blend.
-- Candidate vote floors, TMDB neighbour edges, diversity caps, evidence, top-20 persistence, and feedback.
-- Optional recommendation filters support genre, language, certification, year, and runtime constraints.
-- A Next.js foundation is implemented with browser-only JSZip/PapaParse normalization and normalized API upload.
-- The frontend can display upload progress, rating thresholds, matching status, and manual TMDB match review.
-- Unsupported titles with no TMDB movie candidates are automatically excluded from scoring and
-  listed in an expandable summary; ambiguous matches remain available for manual review.
-- The frontend can serve the recommendation grid with percentages, intervals, evidence, TMDB attribution, and feedback controls.
-- The frontend includes keyboard focus styles, skip navigation, live status/error announcements, labeled controls, and 360px-responsive layouts.
-- Per-run model cards persist artifact versions, training counts, CV selections, calibration weights, hybrid eligibility, and ranking parameters.
-- Recommendation evidence includes strongest feature contributions, nearest rated films, TMDB neighbour provenance, and CF provenance.
-- Inline and retry-aware RQ recommendation jobs.
-
-Remaining major work is tracked in [MILESTONES.md](docs/MILESTONES.md), including bootstrap
-uncertainty, offline benchmarks, release gates, and compliance.
-
 ## Running locally
 
 Requirements:
