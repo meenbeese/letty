@@ -36,6 +36,10 @@ from letty.cf import (
     nested_cf_probabilities,
 )
 from letty.features.film import categorical_groups
+from letty.modeling.bootstrap import (
+    DEFAULT_BOOTSTRAP_RESAMPLES,
+    bootstrap_recommendation_intervals,
+)
 from letty.modeling.calibration import ReliabilityCurve
 from letty.modeling.content import (
     DEFAULT_C_GRID,
@@ -128,6 +132,8 @@ class ContentRecommendationSet:
 class _ScoredCandidate:
     candidate: Candidate
     score: float
+    ci_low: float | None = None
+    ci_high: float | None = None
 
 
 def _validate_top_n(top_n: int) -> None:
@@ -348,6 +354,7 @@ def build_content_recommendations(
     prior_strength: float = DEFAULT_PRIOR_STRENGTH,
     c_grid: Sequence[float] = DEFAULT_C_GRID,
     seed: int = DEFAULT_SEED,
+    bootstrap_resamples: int = DEFAULT_BOOTSTRAP_RESAMPLES,
 ) -> ContentRecommendationSet:
     """Train, score, rank, and build content-only recommendation drafts without persisting."""
     _validate_top_n(top_n)
@@ -439,6 +446,23 @@ def build_content_recommendations(
                 [cf_probability(float(rating)) for rating in predicted_ratings],
                 dtype=np.float64,
             )
+        candidate_cf_intervals = (
+            cf_scores
+            if cf_scores is not None
+            else np.asarray([np.nan] * len(scorable), dtype=np.float64)
+        )
+        ci_low_array, ci_high_array = bootstrap_recommendation_intervals(
+            training_matrix,
+            target,
+            candidate_matrix,
+            reliability_curve=reliability_curve,
+            prior_strength=prior_strength,
+            c_grid=c_grid,
+            seed=seed,
+            resamples=bootstrap_resamples,
+            cf_oof=cf_oof,
+            candidate_cf_scores=candidate_cf_intervals,
+        )
         scored = []
         for index, candidate in enumerate(scorable):
             cf_score = (
@@ -451,7 +475,20 @@ def build_content_recommendations(
                 None if cf_score is None else np.asarray([cf_score]),
             )[0]
             scored.append(
-                _ScoredCandidate(candidate=candidate, score=float(final_score))
+                _ScoredCandidate(
+                    candidate=candidate,
+                    score=float(final_score),
+                    ci_low=(
+                        float(ci_low_array[index])
+                        if np.isfinite(ci_low_array[index])
+                        else None
+                    ),
+                    ci_high=(
+                        float(ci_high_array[index])
+                        if np.isfinite(ci_high_array[index])
+                        else None
+                    ),
+                )
             )
 
     selected = _select_diverse(scored, top_n=top_n, diversity=resolved_diversity)
@@ -490,8 +527,8 @@ def build_content_recommendations(
                 title=candidate_film.title,
                 year=candidate_film.year,
                 score=score,
-                ci_low=None,
-                ci_high=None,
+                ci_low=item.ci_low,
+                ci_high=item.ci_high,
                 display_percent=_display_percent(score),
                 reasons=_recommendation_reasons(
                     candidate,
@@ -528,6 +565,10 @@ def build_content_recommendations(
             "prior_strength": fit.calibrator.prior_strength,
             "n_scores": fit.calibrator.n_scores,
             "user_weight": fit.calibrator.user_weight,
+        },
+        "bootstrap": {
+            "resamples": bootstrap_resamples,
+            "confidence_level": 0.95,
         },
         "hybrid": {
             "eligible": cf_fit is not None,
@@ -631,6 +672,7 @@ def build_and_persist_content_recommendations(
     prior_strength: float = DEFAULT_PRIOR_STRENGTH,
     c_grid: Sequence[float] = DEFAULT_C_GRID,
     seed: int = DEFAULT_SEED,
+    bootstrap_resamples: int = DEFAULT_BOOTSTRAP_RESAMPLES,
 ) -> RecommendationRun:
     """Build content-only recommendations for a session and persist the new run."""
     result = build_content_recommendations(
@@ -644,6 +686,7 @@ def build_and_persist_content_recommendations(
         prior_strength=prior_strength,
         c_grid=c_grid,
         seed=seed,
+        bootstrap_resamples=bootstrap_resamples,
     )
     return persist_content_recommendations(db, session, result)
 
