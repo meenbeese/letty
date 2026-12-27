@@ -92,7 +92,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] Match review / manual picker
 - [x] Recommendations grid with percentage, interval, evidence, TMDB attribution/logo
 - [x] Feedback controls (`seen`, `not_interested`)
-- [ ] Accessibility and mobile layout pass
+- [x] Accessibility and mobile layout pass
 
 **Exit check:** Production build passes; network inspection confirms no raw CSV/ZIP is uploaded.
 

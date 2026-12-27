@@ -178,7 +178,9 @@ export default function Home() {
   const ratingCount = parsed?.ratings.length ?? 0;
 
   return (
-    <main className="shell">
+    <>
+      <a className="skip-link" href="#main-content">Skip to main content</a>
+      <main className="shell" id="main-content">
       <section className="panel">
         <p className="eyebrow">Letty</p>
         <h1>Import a Letterboxd export</h1>
@@ -228,7 +230,7 @@ export default function Home() {
             )}
           </div>
         )}
-        {status && <p className="status" role="status">{status}</p>}
+        {status && <p className="status" role="status" aria-live="polite" aria-atomic="true">{status}</p>}
         {error && <p className="error" role="alert">{error}</p>}
 
         {matchItems.length > 0 && (
@@ -312,7 +314,7 @@ export default function Home() {
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={`https://image.tmdb.org/t/p/w342${posterPath}`}
-                        alt=""
+                        alt={`Poster for ${item.title}`}
                         className="poster"
                       />
                     ) : (
@@ -340,9 +342,10 @@ export default function Home() {
                         </ul>
                       )}
                       <div className="feedback">
-                        <label>
+                        <label htmlFor={`seen-rating-${item.tmdb_id}`}>
                           <span>Seen rating</span>
                           <select
+                            id={`seen-rating-${item.tmdb_id}`}
                             value={feedbackRatings[item.tmdb_id] ?? ""}
                             onChange={(event) =>
                               setFeedbackRatings((current) => ({
@@ -392,6 +395,7 @@ export default function Home() {
           </section>
         )}
       </section>
-    </main>
+      </main>
+    </>
   );
 }

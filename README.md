@@ -53,6 +53,7 @@ Main backend areas:
 - A Next.js foundation is implemented with browser-only JSZip/PapaParse normalization and normalized API upload.
 - The frontend can display upload progress, rating thresholds, matching status, and manual TMDB match review.
 - The frontend can serve the recommendation grid with percentages, intervals, evidence, TMDB attribution, and feedback controls.
+- The frontend includes keyboard focus styles, skip navigation, live status/error announcements, labeled controls, and 360px-responsive layouts.
 - Per-run model cards persist artifact versions, training counts, CV selections, calibration weights, hybrid eligibility, and ranking parameters.
 - Recommendation evidence includes strongest feature contributions, nearest rated films, TMDB neighbour provenance, and CF provenance.
 - Inline and retry-aware RQ recommendation jobs.
