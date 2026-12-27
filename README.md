@@ -103,6 +103,27 @@ workflow. Set `LETTY_TMDB_API_KEY` or `LETTY_TMDB_BEARER_TOKEN` in the root `.en
 TMDB matching. ZIP and CSV parsing happens in the browser; only normalized rating, watched, and
 watchlist rows are sent to the API.
 
+### Build local recommendation artifacts
+
+The Letterboxd export is not the recommendation catalogue. Before recommendations can be served,
+the artifact store needs a TMDB film catalogue and a MovieLens-derived reliability curve. For a
+local development setup, download MovieLens Latest Small and build both artifacts:
+
+```bash
+mkdir -p backend/.data
+curl --fail --location --output backend/.data/ml-latest-small.zip \
+  https://files.grouplens.org/datasets/movielens/ml-latest-small.zip
+unzip -o backend/.data/ml-latest-small.zip -d backend/.data
+cd backend
+uv run python -m letty.artifact_setup --movielens-dir .data/ml-latest-small
+```
+
+This uses the TMDB credentials in the root `.env`, discovers up to 500 pages of movies, fetches
+their details, and derives the reliability curve from nested out-of-fold predictions for up to
+100 eligible MovieLens users. The catalogue build can make thousands of TMDB requests and may
+take a while. MovieLens Latest Small is suitable for local development, not as a production
+calibration source. Artifacts are written to `LETTY_ARTIFACT_DIR` (default: `backend/artifacts`).
+
 ### Run with Docker Compose
 
 ```bash

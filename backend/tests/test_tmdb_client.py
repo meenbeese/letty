@@ -9,6 +9,7 @@ from letty.config import Settings
 from letty.tmdb import (
     LiveTmdbClient,
     TmdbNotConfiguredError,
+    TmdbNotFoundError,
     TmdbUpstreamError,
     build_tmdb_client,
     movie_details_from_payload,
@@ -284,6 +285,16 @@ def test_movie_details_validation_and_optional_fields() -> None:
     no_cert = movie_details_from_payload({"id": 8, "title": "No Cert", "release_dates": {}})
     assert no_cert.certification is None
     assert no_cert.year is None
+
+
+def test_movie_details_raises_a_distinct_error_for_deleted_tmdb_records() -> None:
+    client = LiveTmdbClient(
+        "token",
+        max_attempts=1,
+        transport=httpx.MockTransport(lambda _request: httpx.Response(404)),
+    )
+    with pytest.raises(TmdbNotFoundError, match="resource not found"):
+        client.movie_details(12345)
 
 
 def test_discover_movie_ids_paginates_dedupes_and_honours_limits() -> None:

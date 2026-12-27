@@ -32,7 +32,7 @@ from letty.catalogue import (
     publish_catalogue_artifact,
 )
 from letty.features import FilmFeatures
-from letty.tmdb import TmdbMovieDetails
+from letty.tmdb import TmdbMovieDetails, TmdbNotFoundError
 
 CREATED = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 LOAD_NOW = CREATED + timedelta(days=1)
@@ -139,11 +139,13 @@ class FakeCatalogueClient:
         similar: dict[int, list[int]] | None = None,
         recommendations: dict[int, list[int]] | None = None,
         extra_discovered_ids: list[int] | None = None,
+        missing_details: set[int] | None = None,
     ) -> None:
         self.films = films
         self.similar = similar or {}
         self.recommendations = recommendations or {}
         self.extra_discovered_ids = extra_discovered_ids or []
+        self.missing_details = missing_details or set()
         self.discover_calls: list[tuple[int, int | None]] = []
         self.detail_calls: list[int] = []
         self.similar_calls: list[int] = []
@@ -155,6 +157,8 @@ class FakeCatalogueClient:
 
     def movie_details(self, tmdb_id: int) -> TmdbMovieDetails:
         self.detail_calls.append(tmdb_id)
+        if tmdb_id in self.missing_details:
+            raise TmdbNotFoundError(f"TMDB resource not found: /movie/{tmdb_id}")
         for film in self.films:
             if film.tmdb_id == tmdb_id:
                 return film
@@ -243,7 +247,6 @@ def test_build_publish_and_load_catalogue_artifact(store: FileSystemArtifactStor
     assert loaded.feature_matrix.shape == expected_matrix.shape
     assert loaded.feature_matrix.shape == (4, loaded.vectorizer.n_features)
     assert (loaded.feature_matrix - expected_matrix).nnz == 0
-
     assert loaded.edges == (
         CandidateEdge(1, 2, "similar"),
         CandidateEdge(1, 3, "similar"),
@@ -252,6 +255,19 @@ def test_build_publish_and_load_catalogue_artifact(store: FileSystemArtifactStor
         CandidateEdge(2, 3, "similar"),
         CandidateEdge(3, 999, "recommendation"),
     )
+
+
+def test_catalogue_build_skips_tmdb_movies_removed_after_discovery(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = FakeCatalogueClient(_catalogue_films(), missing_details={1})
+    snapshot = build_catalogue_snapshot(
+        client,
+        config=CatalogueConfig(edge_source_ids=()),
+    )
+
+    assert [film.tmdb_id for film in snapshot.films] == [2, 3, 4]
+    assert "Skipping TMDB movie 1" in caplog.text
 
 
 def test_neighbour_lists_never_enter_films_vectorizer_or_features(

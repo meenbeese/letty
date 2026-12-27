@@ -25,6 +25,10 @@ class TmdbUpstreamError(TmdbError):
     """Raised when TMDB is unreachable or returns an unexpected response."""
 
 
+class TmdbNotFoundError(TmdbUpstreamError):
+    """Raised when TMDB no longer has the requested resource."""
+
+
 @dataclass(frozen=True)
 class TmdbCandidate:
     tmdb_id: int
@@ -436,6 +440,8 @@ class LiveTmdbClient:
                     raise TmdbUpstreamError(
                         f"TMDB request failed with status {response.status_code}"
                     )
+                if response.status_code == 404:
+                    raise TmdbNotFoundError(f"TMDB resource not found: {path}")
                 if response.status_code >= 400:
                     raise TmdbUpstreamError(
                         f"TMDB request failed with status {response.status_code}"

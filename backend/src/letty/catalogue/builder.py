@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -39,6 +40,9 @@ from letty.catalogue.models import (
     parse_json_bytes,
 )
 from letty.features import FilmFeatures, FilmFeatureVectorizer
+from letty.tmdb import TmdbNotFoundError
+
+logger = logging.getLogger(__name__)
 
 
 def _require_aware_utc(value: datetime, *, field_name: str) -> datetime:
@@ -84,7 +88,11 @@ def build_catalogue_snapshot(
 
     films: list[FilmFeatures] = []
     for tmdb_id in ids:
-        details = client.movie_details(tmdb_id)
+        try:
+            details = client.movie_details(tmdb_id)
+        except TmdbNotFoundError:
+            logger.warning("Skipping TMDB movie %s: the details endpoint returned 404", tmdb_id)
+            continue
         if details.tmdb_id != tmdb_id:
             raise CatalogueError(
                 f"TMDB details returned id {details.tmdb_id} for requested id {tmdb_id}"
