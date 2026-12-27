@@ -29,6 +29,12 @@ from letty.candidates import (
     generate_candidate_pool,
 )
 from letty.catalogue import LoadedCatalogue
+from letty.cf import (
+    LoadedSvdppItemFactors,
+    cf_probability,
+    fold_in_svdpp,
+    nested_cf_probabilities,
+)
 from letty.features.film import categorical_groups
 from letty.modeling.calibration import ReliabilityCurve
 from letty.modeling.content import (
@@ -38,6 +44,7 @@ from letty.modeling.content import (
     strongest_contributions,
     train_calibrated_content_model,
 )
+from letty.modeling.hybrid import fit_hybrid_stacker
 from letty.models import Recommendation, RecommendationRun, SessionRecord, utcnow
 
 DEFAULT_TOP_N = 20
@@ -157,6 +164,28 @@ def _training_data(
     targets = [1 if row[2] >= LIKE_RATING_THRESHOLD else 0 for row in rows]
     feature_matrix = catalogue.feature_matrix[indices]
     return feature_matrix, np.asarray(targets, dtype=np.int64)
+
+
+def _mapped_training_rows(
+    catalogue: LoadedCatalogue,
+    user_films: Sequence[UserFilmLike],
+) -> tuple[list[int], list[float]]:
+    catalogue_ids = {film.tmdb_id for film in catalogue.films}
+    rows: list[tuple[int, float]] = []
+    for film in user_films:
+        tmdb_id = film.tmdb_id
+        rating = film.rating
+        if (
+            not _is_valid_tmdb_id(tmdb_id)
+            or tmdb_id not in catalogue_ids
+            or rating is None
+            or isinstance(rating, bool)
+            or not math.isfinite(rating)
+        ):
+            continue
+        rows.append((tmdb_id, float(rating)))
+    rows.sort(key=lambda row: (row[0], row[1]))
+    return [row[0] for row in rows], [row[1] for row in rows]
 
 
 def _display_percent(probability: float) -> int:
@@ -312,6 +341,7 @@ def build_content_recommendations(
     user_films: Iterable[UserFilmLike],
     *,
     reliability_curve: ReliabilityCurve,
+    svdpp_item_factors: LoadedSvdppItemFactors | None = None,
     candidate_config: CandidatePoolConfig | None = None,
     diversity: DiversityConfig | None = None,
     top_n: int = DEFAULT_TOP_N,
@@ -334,6 +364,37 @@ def build_content_recommendations(
         seed=seed,
     )
 
+    rated_tmdb_ids, ratings = _mapped_training_rows(catalogue, films)
+    cf_fit = (
+        fold_in_svdpp(
+            svdpp_item_factors,
+            rated_tmdb_ids,
+            ratings,
+            ridge_strength=20.0,
+        )
+        if svdpp_item_factors is not None
+        else None
+    )
+    cf_oof = (
+        nested_cf_probabilities(
+            svdpp_item_factors,
+            rated_tmdb_ids,
+            ratings,
+            target.tolist(),
+            outer_splits=5,
+            seed=seed,
+        )
+        if cf_fit is not None and svdpp_item_factors is not None
+        else None
+    )
+    hybrid_fit = fit_hybrid_stacker(
+        fit.content.oof.probabilities,
+        target,
+        cf_scores=cf_oof,
+        c_grid=c_grid,
+        seed=seed,
+    )
+
     model_version = _content_model_version(
         catalogue,
         fit,
@@ -342,6 +403,19 @@ def build_content_recommendations(
         seed=seed,
         c_grid=c_grid,
     )
+    if cf_fit is not None and svdpp_item_factors is not None:
+        payload = {
+            "family": "hybrid-v1",
+            "content_model_version": model_version,
+            "svdpp_version": svdpp_item_factors.manifest.version,
+            "stacker_selected_c": hybrid_fit.selected_c,
+            "stacker_outer_selected_cs": list(hybrid_fit.outer_selected_cs),
+            "shrink_strength": hybrid_fit.shrink_strength,
+        }
+        digest = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()[:16]
+        model_version = f"hybrid-v1-{digest}"
     pool = generate_candidate_pool(catalogue, films, config=candidate_config)
     scorable = pool.scorable_candidates
 
@@ -354,10 +428,31 @@ def build_content_recommendations(
         candidate_matrix = catalogue.feature_matrix[candidate_indices]
         raw_scores = fit.content.predict_proba(candidate_matrix)
         calibrated_scores = fit.calibrator.predict(raw_scores)
-        scored = [
-            _ScoredCandidate(candidate=candidate, score=float(score))
-            for candidate, score in zip(scorable, calibrated_scores, strict=True)
-        ]
+        candidate_tmdb_ids = np.asarray(
+            [candidate.tmdb_id for candidate in scorable],
+            dtype=np.int64,
+        )
+        cf_scores: np.ndarray | None = None
+        if cf_fit is not None:
+            predicted_ratings = cf_fit.predict_rating(candidate_tmdb_ids)
+            cf_scores = np.asarray(
+                [cf_probability(float(rating)) for rating in predicted_ratings],
+                dtype=np.float64,
+            )
+        scored = []
+        for index, candidate in enumerate(scorable):
+            cf_score = (
+                float(cf_scores[index])
+                if cf_scores is not None and np.isfinite(cf_scores[index])
+                else None
+            )
+            final_score = hybrid_fit.predict(
+                np.asarray([float(calibrated_scores[index])]),
+                None if cf_score is None else np.asarray([cf_score]),
+            )[0]
+            scored.append(
+                _ScoredCandidate(candidate=candidate, score=float(final_score))
+            )
 
     selected = _select_diverse(scored, top_n=top_n, diversity=resolved_diversity)
     source_titles = {film.tmdb_id: film.title for film in catalogue.films}
@@ -433,6 +528,19 @@ def build_content_recommendations(
             "prior_strength": fit.calibrator.prior_strength,
             "n_scores": fit.calibrator.n_scores,
             "user_weight": fit.calibrator.user_weight,
+        },
+        "hybrid": {
+            "eligible": cf_fit is not None,
+            "mapped_ratings": cf_fit.mapped_count if cf_fit is not None else 0,
+            "svdpp_version": (
+                svdpp_item_factors.manifest.version
+                if svdpp_item_factors is not None
+                else None
+            ),
+            "selected_c": hybrid_fit.selected_c,
+            "outer_selected_cs": list(hybrid_fit.outer_selected_cs),
+            "shrink_strength": hybrid_fit.shrink_strength,
+            "user_weight": hybrid_fit.user_weight,
         },
         "ranking": {
             "top_n": top_n,
@@ -516,6 +624,7 @@ def build_and_persist_content_recommendations(
     *,
     catalogue: LoadedCatalogue,
     reliability_curve: ReliabilityCurve,
+    svdpp_item_factors: LoadedSvdppItemFactors | None = None,
     candidate_config: CandidatePoolConfig | None = None,
     diversity: DiversityConfig | None = None,
     top_n: int = DEFAULT_TOP_N,
@@ -528,6 +637,7 @@ def build_and_persist_content_recommendations(
         catalogue,
         session.films,
         reliability_curve=reliability_curve,
+        svdpp_item_factors=svdpp_item_factors,
         candidate_config=candidate_config,
         diversity=diversity,
         top_n=top_n,

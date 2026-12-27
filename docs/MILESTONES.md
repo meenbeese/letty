@@ -58,10 +58,10 @@ Each milestone ends with a demonstrable result and automated checks where practi
 ## M4 — Collaborative fold-in, stacker, and calibration
 **Outcome:** Eligible users receive a hybrid score and a calibrated probability with uncertainty.
 
-- [ ] SVD++ fold-in (ridge least squares) from frozen item factors
-- [ ] CF eligibility check (≥10 mapped ratings); absent films get no CF score
-- [ ] Regularised logistic stacker with shrinkage toward global blend/content-only
-- [ ] Inner/outer nested CV wired for all stacker inputs
+- [x] SVD++ fold-in (ridge least squares) from frozen item factors
+- [x] CF eligibility check (≥10 mapped ratings); absent films get no CF score
+- [x] Regularised logistic stacker with shrinkage toward global blend/content-only
+- [x] Inner/outer nested CV wired for all stacker inputs
 - [x] Isotonic calibrator on nested OOF scores, shrunk toward a supplied global reliability curve (content-only path)
 - [ ] 200-resample bootstrap confidence interval
 - [x] Refuse to show a percentage when user or global calibration data is insufficient (serving layer)

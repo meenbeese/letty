@@ -80,6 +80,7 @@ def make_client(tmdb: FakeTmdbClient) -> Iterator[Any]:
         client: FakeTmdbClient | None = tmdb,
         catalogue: Any = None,
         reliability_curve: Any = None,
+        svdpp_item_factors: Any = None,
         queue_mode: str = "inline",
         **setting_overrides: Any,
     ) -> TestClient:
@@ -98,6 +99,7 @@ def make_client(tmdb: FakeTmdbClient) -> Iterator[Any]:
             tmdb_client=client,
             catalogue=catalogue,
             reliability_curve=reliability_curve,
+            svdpp_item_factors=svdpp_item_factors,
         )
         test_client = TestClient(app)
         test_client.__enter__()

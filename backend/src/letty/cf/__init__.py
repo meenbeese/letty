@@ -6,6 +6,15 @@ from letty.cf.builder import (
     publish_svdpp_item_factors,
     train_svdpp,
 )
+from letty.cf.foldin import (
+    CF_MIN_MAPPED_RATINGS,
+    DEFAULT_FOLDIN_RIDGE,
+    CfIneligibleError,
+    SvdppFoldInFit,
+    cf_probability,
+    fold_in_svdpp,
+    nested_cf_probabilities,
+)
 from letty.cf.models import (
     CF_ARTIFACT_KIND,
     CF_SCHEMA_VERSION,
@@ -35,10 +44,12 @@ from letty.cf.movielens import (
 
 __all__ = [
     "CF_ARTIFACT_KIND",
+    "CF_MIN_MAPPED_RATINGS",
     "CF_SCHEMA_VERSION",
     "DEFAULT_BIAS_REGULARIZATION",
     "DEFAULT_EPOCHS",
     "DEFAULT_FACTORS",
+    "DEFAULT_FOLDIN_RIDGE",
     "DEFAULT_LEARNING_RATE",
     "DEFAULT_REGULARIZATION",
     "DEFAULT_SEED",
@@ -48,11 +59,16 @@ __all__ = [
     "LINKS_FILENAME",
     "RATINGS_FILENAME",
     "LoadedSvdppItemFactors",
+    "CfIneligibleError",
     "MovieLensDataError",
     "MovieLensDataset",
     "SvdppConfig",
     "SvdppSnapshot",
     "SvdppTrainingError",
+    "SvdppFoldInFit",
+    "cf_probability",
+    "fold_in_svdpp",
+    "nested_cf_probabilities",
     "build_svdpp_item_factors_artifact",
     "default_svdpp_version",
     "load_movielens_dataset",

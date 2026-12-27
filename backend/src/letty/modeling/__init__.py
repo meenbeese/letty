@@ -11,6 +11,11 @@ from letty.modeling.calibration import (
     load_reliability_curve,
     publish_reliability_curve,
 )
+from letty.modeling.hybrid import (
+    DEFAULT_HYBRID_SHRINKAGE,
+    HybridStackerFit,
+    fit_hybrid_stacker,
+)
 
 __all__ = [
     "RELIABILITY_CURVE_ARTIFACT_KIND",
@@ -19,7 +24,10 @@ __all__ = [
     "IsotonicCalibrator",
     "LoadedReliabilityCurve",
     "ReliabilityCurve",
+    "DEFAULT_HYBRID_SHRINKAGE",
+    "HybridStackerFit",
     "build_reliability_curve_artifact",
     "load_reliability_curve",
     "publish_reliability_curve",
+    "fit_hybrid_stacker",
 ]

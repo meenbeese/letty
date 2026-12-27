@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from letty.artifacts import ArtifactError, FileSystemArtifactStore
 from letty.catalogue import LoadedCatalogue, load_catalogue_artifact
+from letty.cf import LoadedSvdppItemFactors, load_svdpp_item_factors
 from letty.config import Settings
 from letty.db import build_engine, build_session_factory
 from letty.import_service import (
@@ -118,6 +119,14 @@ def _load_worker_catalogue(settings: Settings) -> LoadedCatalogue:
         ) from exc
 
 
+def _load_worker_svdpp(settings: Settings) -> LoadedSvdppItemFactors | None:
+    try:
+        store = FileSystemArtifactStore(settings.artifact_dir)
+        return load_svdpp_item_factors(store)
+    except ArtifactError:
+        return None
+
+
 def _load_worker_reliability_curve(settings: Settings) -> ReliabilityCurve:
     try:
         store = FileSystemArtifactStore(settings.artifact_dir)
@@ -134,6 +143,7 @@ def recommend_session_job(
     settings: Settings | None = None,
     catalogue: LoadedCatalogue | None = None,
     reliability_curve: ReliabilityCurve | None = None,
+    svdpp_item_factors: LoadedSvdppItemFactors | None = None,
 ) -> str | None:
     """RQ entry point: build and persist recommendations for a session.
 
@@ -167,11 +177,17 @@ def recommend_session_job(
                 resolved_reliability_curve = _load_worker_reliability_curve(resolved_settings)
             else:
                 resolved_reliability_curve = reliability_curve
+            resolved_svdpp = (
+                svdpp_item_factors
+                if svdpp_item_factors is not None
+                else _load_worker_svdpp(resolved_settings)
+            )
             run = build_and_persist_content_recommendations(
                 db,
                 session,
                 catalogue=resolved_catalogue,
                 reliability_curve=resolved_reliability_curve,
+                svdpp_item_factors=resolved_svdpp,
             )
             return run.id
         except (RecommendationsUnavailableError, IneligibleUserError) as exc:

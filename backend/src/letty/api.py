@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from letty.artifacts import ArtifactError
 from letty.catalogue import LoadedCatalogue, load_catalogue_artifact
+from letty.cf import LoadedSvdppItemFactors, load_svdpp_item_factors
 from letty.config import Settings
 from letty.db import get_db
 from letty.import_service import (
@@ -74,6 +75,16 @@ def _reliability_curve(request: Request) -> ReliabilityCurve:
             "global reliability curve is unavailable; refusing to display uncalibrated "
             f"percentages: {exc}"
         ) from exc
+
+
+def _svdpp_item_factors(request: Request) -> LoadedSvdppItemFactors | None:
+    injected: LoadedSvdppItemFactors | None = request.app.state.svdpp_item_factors
+    if injected is not None:
+        return injected
+    try:
+        return load_svdpp_item_factors(request.app.state.artifact_store)
+    except ArtifactError:
+        return None
 
 
 def _recommendations_response(
@@ -198,6 +209,7 @@ def get_recommendations(
             )
         catalogue = _catalogue(request)
         curve = _reliability_curve(request)
+        svdpp_item_factors = _svdpp_item_factors(request)
         if settings.queue_mode == "rq":
             start_recommendation_scoring(db, session, settings)
             response.status_code = status.HTTP_202_ACCEPTED
@@ -207,6 +219,7 @@ def get_recommendations(
             session,
             catalogue=catalogue,
             reliability_curve=curve,
+            svdpp_item_factors=svdpp_item_factors,
         )
     return _recommendations_response(session, run)
 

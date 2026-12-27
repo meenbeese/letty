@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from letty.api import router
 from letty.artifacts import ArtifactError, FileSystemArtifactStore
 from letty.catalogue import LoadedCatalogue
+from letty.cf import LoadedSvdppItemFactors, load_svdpp_item_factors
 from letty.config import Settings, get_settings
 from letty.db import build_engine, build_session_factory
 from letty.import_service import (
@@ -42,6 +43,7 @@ def create_app(
     tmdb_client: object = _UNSET,
     catalogue: LoadedCatalogue | None = None,
     reliability_curve: ReliabilityCurve | None = None,
+    svdpp_item_factors: LoadedSvdppItemFactors | None = None,
 ) -> FastAPI:
     """Build the API app. Tests inject TMDB, catalogue, and calibration dependencies."""
     resolved_settings = settings or get_settings()
@@ -61,6 +63,12 @@ def create_app(
             resolved_reliability_curve = load_reliability_curve(artifact_store).curve
         except ArtifactError:
             resolved_reliability_curve = None
+    resolved_svdpp_item_factors = svdpp_item_factors
+    if resolved_svdpp_item_factors is None:
+        try:
+            resolved_svdpp_item_factors = load_svdpp_item_factors(artifact_store)
+        except ArtifactError:
+            resolved_svdpp_item_factors = None
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -83,6 +91,7 @@ def create_app(
     app.state.artifact_store = artifact_store
     app.state.catalogue = catalogue
     app.state.reliability_curve = resolved_reliability_curve
+    app.state.svdpp_item_factors = resolved_svdpp_item_factors
 
     if resolved_settings.cors_origin_list:
         app.add_middleware(

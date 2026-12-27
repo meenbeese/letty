@@ -2,7 +2,7 @@
 
 Upload a Letterboxd export, predict how likely you are to rate each unseen film **≥3.5★**, and get ranked recommendations with a calibrated confidence percentage.
 
-> **Status:** early implementation. The anonymous session API, Letterboxd-row import, strict TMDB matching, TMDB catalogue artifact, reliability-curve artifact, MovieLens SVD++ item-factor artifact, candidate pool generation, film feature vectorizer, nested-CV content model, isotonic calibration core, persisted content-only recommendation runs, and recommendation/feedback endpoints are implemented and tested. SVD++ fold-in, collaborative scoring, stacker, bootstrap intervals, and the Next.js app are next.
+> **Status:** early implementation. The anonymous session API, Letterboxd-row import, strict TMDB matching, TMDB catalogue/reliability artifacts, MovieLens SVD++ item-factor artifact, collaborative fold-in, regularized hybrid stacker, nested-CV content model, candidate pool generation, recommendation persistence, and feedback endpoints are implemented and tested. Bootstrap intervals and the Next.js app are next.
 
 ## Documentation
 
@@ -30,7 +30,7 @@ Upload a Letterboxd export, predict how likely you are to rate each unseen film 
 | Content-only recommendations (calibrated scoring, diversity caps, evidence, top-20 runs) | Implemented |
 | Recommendation serving (`GET /sessions/{id}/recommendations`) + feedback (`POST /sessions/{id}/feedback`) | Implemented (serves only after loading the curve artifact) |
 | Optional recommendation filters, bootstrap intervals | Not yet |
-| CF fold-in and stacker | Not yet |
+| CF fold-in and hybrid stacker | Implemented (bootstrap intervals pending) |
 | Next.js frontend (ZIP parsing in browser) | Not yet |
 
 ## Quick start (backend)
@@ -298,6 +298,7 @@ run = build_and_persist_content_recommendations(
 - **TMDB matching** uses search results only; runtime/director disambiguation and manual free-search (for unmatched rows with no candidates) are not built yet.
 - **Eligibility:** the content model needs ≥20 usable ratings, both classes, and at least 5 positives and 5 negatives so the outer 5-fold CV is stratified. Inner folds adapt down from 5 when an outer-training fold has fewer minority rows.
 - **Calibration:** the isotonic calibrator blends the user curve with a supplied `ReliabilityCurve` by `n / (n + prior_strength)`. The API and worker resolve the latest unexpired reliability-curve artifact and refuse with `503` rather than showing percentages when it is unavailable or invalid.
+- **Hybrid scoring:** eligible users with at least 10 mapped ratings receive ridge-folded SVD++ scores. A regularized logistic stacker combines content and CF OOF probabilities with shrinkage toward a 50/50 global blend; users below the CF threshold or candidates absent from the CF artifact receive content-only scoring.
 - **Bootstrap intervals, SVD++ fold-in, and the stacker** are not implemented yet; the trained item factors are ready for fold-in. See [docs/MILESTONES.md](docs/MILESTONES.md).
 - **Frontend** does not exist yet; browsers must parse exports themselves when it lands.
 
