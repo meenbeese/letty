@@ -1,0 +1,61 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: letty
+      POSTGRES_PASSWORD: letty
+      POSTGRES_DB: letty
+    ports:
+      - "5432:5432"
+    volumes:
+      - letty_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U letty -d letty"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+    environment:
+      LETTY_DATABASE_URL: postgresql+psycopg://letty:letty@postgres:5432/letty
+      LETTY_REDIS_URL: redis://redis:6379/0
+      LETTY_QUEUE_MODE: ${LETTY_QUEUE_MODE:-inline}
+      LETTY_TMDB_BEARER_TOKEN: ${LETTY_TMDB_BEARER_TOKEN:-}
+      LETTY_CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ./backend
+    command: ["rq", "worker", "--url", "redis://redis:6379/0", "letty"]
+    environment:
+      LETTY_DATABASE_URL: postgresql+psycopg://letty:letty@postgres:5432/letty
+      LETTY_REDIS_URL: redis://redis:6379/0
+      LETTY_QUEUE_MODE: rq
+      LETTY_TMDB_BEARER_TOKEN: ${LETTY_TMDB_BEARER_TOKEN:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  letty_pgdata:
