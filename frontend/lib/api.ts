@@ -57,6 +57,44 @@ export type MatchesResponse = {
   items: MatchItem[];
 };
 
+export type RecommendationReason = {
+  kind: "feature" | "neighbour" | "rated" | "prior" | "cf";
+  label: string;
+  detail: string | null;
+  weight: number | null;
+};
+
+export type RecommendationItem = {
+  tmdb_id: number;
+  position: number;
+  title: string;
+  year: number | null;
+  score: number;
+  confidence_low: number | null;
+  confidence_high: number | null;
+  display_percent: number;
+  reasons: RecommendationReason[];
+  feedback: "seen" | "not_interested" | null;
+  feedback_rating: number | null;
+  film_metadata: Record<string, unknown>;
+};
+
+export type RecommendationsResponse = {
+  session_id: string;
+  status: string;
+  run_id: string | null;
+  model_version: string | null;
+  generated_at: string | null;
+  calibration_note: string | null;
+  items: RecommendationItem[];
+};
+
+export type FeedbackResponse = {
+  tmdb_id: number;
+  action: "seen" | "not_interested";
+  rating: number | null;
+};
+
 export function createSession(): Promise<Session> {
   return requestJson<Session>("/sessions", { method: "POST" });
 }
@@ -88,4 +126,31 @@ export function confirmMatches(
     method: "POST",
     body: JSON.stringify({ corrections }),
   });
+}
+
+export function getRecommendations(
+  sessionId: string,
+): Promise<RecommendationsResponse> {
+  return requestJson<RecommendationsResponse>(
+    `/sessions/${sessionId}/recommendations`,
+  );
+}
+
+export function submitFeedback(
+  sessionId: string,
+  tmdbId: number,
+  action: "seen" | "not_interested",
+  rating?: number,
+): Promise<FeedbackResponse> {
+  return requestJson<FeedbackResponse>(
+    `/sessions/${sessionId}/feedback`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        tmdb_id: tmdbId,
+        action,
+        ...(rating === undefined ? {} : { rating }),
+      }),
+    },
+  );
 }

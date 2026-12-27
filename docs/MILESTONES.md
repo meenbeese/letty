@@ -90,8 +90,8 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] Client-side ZIP/CSV parsing with JSZip + PapaParse; only normalised rows sent
 - [x] Upload progress and data-threshold messaging
 - [x] Match review / manual picker
-- [ ] Recommendations grid with percentage, interval, evidence, TMDB attribution/logo
-- [ ] Feedback controls (`seen`, `not_interested`)
+- [x] Recommendations grid with percentage, interval, evidence, TMDB attribution/logo
+- [x] Feedback controls (`seen`, `not_interested`)
 - [ ] Accessibility and mobile layout pass
 
 **Exit check:** Production build passes; network inspection confirms no raw CSV/ZIP is uploaded.

@@ -183,6 +183,136 @@ progress {
   background: var(--background);
 }
 
+.recommendations {
+  margin-top: 18px;
+}
+
+.recommendation-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.recommendation-card {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.poster {
+  width: 112px;
+  height: 168px;
+  object-fit: cover;
+  background: #e8ede9;
+}
+
+.poster-placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  font-size: 2.5rem;
+  font-weight: 800;
+}
+
+.recommendation-copy {
+  min-width: 0;
+  padding: 12px 12px 12px 0;
+}
+
+.recommendation-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.recommendation-title h3 {
+  margin: 0;
+  line-height: 1.2;
+}
+
+.recommendation-title span,
+.attribution,
+.evidence span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.probability {
+  margin: 10px 0;
+  color: var(--accent-dark);
+}
+
+.probability span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.evidence {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.78rem;
+}
+
+.evidence li {
+  display: grid;
+}
+
+.feedback {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.feedback label {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.feedback select {
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: white;
+  padding: 6px 8px;
+}
+
+.feedback button {
+  min-height: 38px;
+  font-size: 0.82rem;
+  padding: 7px 10px;
+}
+
+.feedback .secondary-action {
+  background: #eef2ef;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.tmdb-link {
+  display: inline-block;
+  margin-top: 10px;
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.attribution {
+  margin: 5px 0 0;
+}
+
 @media (max-width: 520px) {
   .shell {
     align-items: start;
@@ -195,5 +325,18 @@ progress {
 
   .actions {
     display: grid;
+  }
+
+  .recommendation-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .recommendation-card {
+    grid-template-columns: 92px 1fr;
+  }
+
+  .poster {
+    width: 92px;
+    height: 138px;
   }
 }
