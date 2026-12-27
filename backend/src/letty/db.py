@@ -34,7 +34,7 @@ def build_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
-def get_db(request: Request) -> Generator[Session, None, None]:
+def get_db(request: Request) -> Generator[Session]:
     session_factory: sessionmaker[Session] = request.app.state.session_factory
     db = session_factory()
     try:

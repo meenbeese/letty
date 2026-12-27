@@ -2,7 +2,7 @@
 
 Upload a Letterboxd export, predict how likely you are to rate each unseen film **≥3.5★**, and get ranked recommendations with a calibrated confidence percentage.
 
-> **Status:** early implementation. The anonymous session API, Letterboxd-row import, strict TMDB matching, TMDB catalogue artifact, candidate pool generation, film feature vectorizer, nested-CV content model, isotonic calibration core, persisted content-only recommendation runs, and recommendation/feedback endpoints are implemented and tested. Collaborative filtering, stacker, bootstrap intervals, the reliability-curve artifact, and the Next.js app are next.
+> **Status:** early implementation. The anonymous session API, Letterboxd-row import, strict TMDB matching, TMDB catalogue artifact, MovieLens SVD++ item-factor artifact, candidate pool generation, film feature vectorizer, nested-CV content model, isotonic calibration core, persisted content-only recommendation runs, and recommendation/feedback endpoints are implemented and tested. SVD++ fold-in, collaborative scoring, stacker, bootstrap intervals, the reliability-curve artifact, and the Next.js app are next.
 
 ## Documentation
 
@@ -22,6 +22,7 @@ Upload a Letterboxd export, predict how likely you are to rate each unseen film 
 | Inline or Redis/RQ recommendation scoring jobs (retry-aware, idempotent) | Implemented (curve artifact pending; worker refuses without it) |
 | Versioned artifact manifests + local filesystem store (immutable, checksummed, expiry-aware) | Implemented |
 | TMDB film catalogue artifact builder/loader (vote floor, feature matrix, neighbour edges) | Implemented |
+| MovieLens Latest loader + SVD++ 64-factor item-factor artifact (`letty.cf`) | Implemented (fold-in pending) |
 | Candidate pool generation (seen/watchlist exclusions, vote floor, ≥4★ neighbours/CF hook) | Implemented |
 | Film feature vectorizer (sparse, frequency-floored, versioned) | Implemented |
 | Per-user L2 logistic content model with nested 5-fold CV | Implemented |
@@ -34,7 +35,7 @@ Upload a Letterboxd export, predict how likely you are to rate each unseen film 
 
 ## Quick start (backend)
 
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.11+.
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.13+.
 
 ```bash
 cp .env.example .env
@@ -143,6 +144,7 @@ curl -s -X POST "http://localhost:8000/sessions/$SESSION_ID/feedback" \
 │   │   ├── jobs.py                # inline / RQ matching and scoring orchestration
 │   │   ├── artifacts/             # versioned manifests + filesystem artifact store
 │   │   ├── catalogue/             # TMDB film catalogue artifact builder + loader
+│   │   ├── cf/                    # MovieLens loader + SVD++ item-factor artifact
 │   │   ├── candidates.py          # candidate pool generation from catalogue + edges
 │   │   ├── recommendations.py     # calibrated content scoring + persisted top-20 runs
 │   │   ├── features/              # film dataclass + sparse vectorizer
@@ -205,6 +207,45 @@ catalogue = load_catalogue_artifact(store, version=manifest.version)
 
 A full build performs one details request and two neighbour requests per catalogue film, so run it as an offline/worker job rather than inside an API request.
 
+### MovieLens SVD++ item-factor artifact
+
+`letty.cf` loads a local MovieLens Latest export and builds the versioned item-factor artifact under `kind="movielens_svdpp_item_factors"`:
+
+```text
+items.json        # sorted unique TMDB IDs covered by the factors
+factors.npz       # item_bias (n,), item_factors (n, k), implicit_factors (n, k)
+```
+
+- The loader reads `ratings.csv` (`userId,movieId,rating`, optional `timestamp`) and `links.csv` (`movieId,tmdbId`, optional `imdbId`) with strict validation: malformed headers/rows, duplicate ratings or links, non-positive IDs, and out-of-range/non-finite ratings are rejected. Blank/`nan` TMDB links are skipped, and timestamps are ignored.
+- Training drops ratings whose MovieLens movie has no TMDB link and merges multiple MovieLens IDs linked to the same TMDB ID by averaging the user's ratings. TMDB items are sorted ascending.
+- The trainer fits biased SVD++ with implicit feedback (default **64 factors**, configurable epochs/learning rate/regularization/bias regularization/seed). It persists only item-side parameters needed for later fold-in: global mean (manifest metadata), item biases, explicit item factors, and implicit factors.
+- Rebuilds produce a new immutable timestamp version (`movielens-YYYYMMDDTHHMMSSZ` by default). MovieLens artifacts do not expire. The loader validates metadata, exact file set, checksums, shapes, and finite values, and returns `LoadedSvdppItemFactors` with `item_index(tmdb_id)` lookup.
+- The artifact is not wired into serving yet; ridge fold-in from these frozen item factors is the next CF step.
+
+```python
+from letty.artifacts import FileSystemArtifactStore
+from letty.cf import (
+    SvdppConfig,
+    build_svdpp_item_factors_artifact,
+    load_movielens_dataset,
+    load_svdpp_item_factors,
+)
+from letty.config import get_settings
+
+settings = get_settings()
+store = FileSystemArtifactStore(settings.artifact_dir)
+dataset = load_movielens_dataset("/path/to/ml-latest-small")
+manifest = build_svdpp_item_factors_artifact(
+    store,
+    dataset,
+    config=SvdppConfig(factors=64),
+)
+factors = load_svdpp_item_factors(store, version=manifest.version)
+row = factors.item_index(27205)  # TMDB ID -> factor row, or None
+```
+
+Full-dataset SVD++ training is an offline job and should run outside an API request.
+
 ### Candidate pools
 
 `letty.candidates.generate_candidate_pool` turns a loaded catalogue and the session's user films into a deterministic candidate pool:
@@ -252,17 +293,17 @@ run = build_and_persist_content_recommendations(
 
 ## Implementation notes and known limits
 
-- **Artifacts** have a local filesystem adapter only; the TMDB catalogue builder/loader and catalogue-based candidate pool generator are implemented, while object storage, the MovieLens SVD++ builder, and the reliability-curve builder are not built yet.
+- **Artifacts** have a local filesystem adapter only; the TMDB catalogue builder/loader, MovieLens SVD++ item-factor builder/loader, and catalogue-based candidate pool generator are implemented, while object storage and the reliability-curve builder are not built yet.
 - **Candidate pools** include catalogue films meeting the vote floor plus ≥4★ neighbour/CF sources. Content-only scoring, ranking, diversity caps, evidence, top-20 persistence, API serving, and inline/RQ scoring jobs are implemented; filters and CF/stacker paths are not wired yet.
 - **TMDB matching** uses search results only; runtime/director disambiguation and manual free-search (for unmatched rows with no candidates) are not built yet.
 - **Eligibility:** the content model needs ≥20 usable ratings, both classes, and at least 5 positives and 5 negatives so the outer 5-fold CV is stratified. Inner folds adapt down from 5 when an outer-training fold has fewer minority rows.
 - **Calibration:** the isotonic calibrator blends the user curve with a supplied `ReliabilityCurve` by `n / (n + prior_strength)`. The API refuses with `503` rather than showing percentages when no global curve is configured; the MovieLens-derived curve artifact loader is still pending.
-- **Bootstrap intervals, SVD++ fold-in, and the stacker** are not implemented yet. See [docs/MILESTONES.md](docs/MILESTONES.md).
+- **Bootstrap intervals, SVD++ fold-in, and the stacker** are not implemented yet; the trained item factors are ready for fold-in. See [docs/MILESTONES.md](docs/MILESTONES.md).
 - **Frontend** does not exist yet; browsers must parse exports themselves when it lands.
 
 ## Data and attribution
 
 - This product uses the TMDB API but is not endorsed or certified by TMDB. TMDB data is for non-commercial use with attribution and must not be cached beyond six months; a commercial launch requires a licence.
-- MovieLens data is not integrated yet. Its licence must be confirmed before use, and commercial collaborative filtering needs licensed or opt-in data.
+- MovieLens data is not bundled; `letty.cf` builds the SVD++ item-factor artifact from a local MovieLens Latest export offline. Its licence must be confirmed before use, and commercial collaborative filtering needs licensed or opt-in data.
 - Confidence is conditional on watching. Selection bias from only-rated films must be disclosed in the UI and monitored in evaluation.
 - Raw ZIP/CSV uploads, watched dates, and Letterboxd URIs are never persisted by the API.
