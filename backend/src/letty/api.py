@@ -18,6 +18,7 @@ from letty.import_service import (
     ignore_review_film,
     review_items,
     search_review_candidates,
+    unsupported_items,
 )
 from letty.jobs import start_recommendation_scoring, upload_and_match
 from letty.modeling.calibration import ReliabilityCurve, load_reliability_curve
@@ -169,6 +170,7 @@ def list_matches(session_id: str, db: Session = Depends(get_db)) -> MatchesRespo
         session=SessionOut.model_validate(session),
         counts=compute_counts(session),
         items=review_items(session),
+        unsupported_items=unsupported_items(session),
     )
 
 
@@ -191,6 +193,7 @@ def search_session_matches(
         session=SessionOut.model_validate(session),
         counts=counts,
         items=review_items(session),
+        unsupported_items=unsupported_items(session),
     )
 
 
@@ -206,6 +209,7 @@ def ignore_session_match(
         session=SessionOut.model_validate(session),
         counts=counts,
         items=review_items(session),
+        unsupported_items=unsupported_items(session),
     )
 
 
@@ -219,6 +223,7 @@ def confirm_session_matches(
         session=SessionOut.model_validate(session),
         counts=counts,
         items=review_items(session),
+        unsupported_items=unsupported_items(session),
     )
 
 

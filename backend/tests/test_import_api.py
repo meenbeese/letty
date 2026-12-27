@@ -40,10 +40,10 @@ def test_upload_merges_rows_and_routes_ambiguous_and_unmatched_to_review(
             {"title": "Dune", "year": 2021, "rating": 5.0},
             {"title": "Heat", "year": 1995, "rating": 3.0},
             {"title": "Léon", "year": 1994, "rating": 4.0},
+            {"title": "The Queen's Gambit", "year": 2020, "rating": 4.0},
         ],
         "watched": [
             {"title": "Inception", "year": 2010},
-            {"title": "Some Documentary", "year": 2020},
         ],
         "watchlist": [
             {"title": "Arrival", "year": 2016},
@@ -57,14 +57,14 @@ def test_upload_merges_rows_and_routes_ambiguous_and_unmatched_to_review(
     assert body["session"]["status"] == "needs_review"
     assert body["counts"] == {
         "total": 6,
-        "rated": 4,
+        "rated": 5,
         "seen": 5,
         "matched": 4,
-        "ignored": 0,
+        "ignored": 1,
         "ambiguous": 1,
-        "unmatched": 1,
+        "unmatched": 0,
         "pending": 0,
-        "needs_review": 2,
+        "needs_review": 1,
     }
     # Inception + watched duplicate collapse to one search; Arrival is matched from watchlist.
     called_titles = [call[0] for call in tmdb.calls]
@@ -76,13 +76,16 @@ def test_upload_merges_rows_and_routes_ambiguous_and_unmatched_to_review(
     assert review.status_code == 200
     review_body = review.json()
     items = review_body["items"]
-    assert [(item["title"], item["status"]) for item in items] == [
-        ("Dune", "ambiguous"),
-        ("Some Documentary", "unmatched"),
-    ]
+    assert [(item["title"], item["status"]) for item in items] == [("Dune", "ambiguous")]
     dune = items[0]
     assert [c["tmdb_id"] for c in dune["candidates"]] == [438631, 999001]
-    assert items[1]["candidates"] == []
+    unsupported = review_body["unsupported_items"]
+    assert len(unsupported) == 1
+    assert unsupported[0]["title"] == "The Queen's Gambit"
+    assert unsupported[0]["year"] == 2020
+    assert unsupported[0]["rating"] == 4.0
+    assert unsupported[0]["status"] == "ignored"
+    assert unsupported[0]["candidates"] == []
 
 
 def test_manual_correction_flow_and_validation(client: TestClient) -> None:
@@ -131,72 +134,30 @@ def test_manual_correction_flow_and_validation(client: TestClient) -> None:
     assert row["status"] == "matched"
 
 
-def test_unmatched_film_with_no_candidates_cannot_be_guessed(client: TestClient) -> None:
-    session_id = _new_session(client)
-    upload = _upload(
-        client,
-        session_id,
-        {"watched": [{"title": "Some Documentary", "year": 2020}]},
-    )
-    assert upload.status_code == 200
-    items = client.get(f"/sessions/{session_id}/matches").json()["items"]
-    assert len(items) == 1
-    assert items[0]["status"] == "unmatched"
-    assert items[0]["candidates"] == []
-
-
-def test_unmatched_film_can_search_and_confirm_new_tmdb_candidates(
-    client: TestClient, tmdb: Any
+def test_unmatched_film_with_no_candidates_is_automatically_excluded(
+    client: TestClient,
 ) -> None:
     session_id = _new_session(client)
     upload = _upload(
         client,
         session_id,
-        {"ratings": [{"title": "Letterboxd title", "year": 2020, "rating": 4.0}]},
+        {"ratings": [{"title": "The Queen's Gambit", "year": 2020, "rating": 4.0}]},
     )
     assert upload.status_code == 200
-    item = client.get(f"/sessions/{session_id}/matches").json()["items"][0]
-    assert item["candidates"] == []
-
-    tmdb.catalog["alternate title"] = [
-        TmdbCandidate(tmdb_id=1234, title="TMDB movie title", year=2020)
-    ]
-    searched = client.post(
-        f"/sessions/{session_id}/matches/search",
-        json={"film_id": item["film_id"], "query": "alternate title"},
-    )
-    assert searched.status_code == 200, searched.text
-    searched_item = searched.json()["items"][0]
-    assert [candidate["tmdb_id"] for candidate in searched_item["candidates"]] == [1234]
-
-    confirmed = client.post(
-        f"/sessions/{session_id}/matches",
-        json={"corrections": [{"film_id": item["film_id"], "tmdb_id": 1234}]},
-    )
-    assert confirmed.status_code == 200, confirmed.text
-    assert confirmed.json()["session"]["status"] == "matched"
-
-
-def test_unmatched_film_can_be_excluded_from_session(client: TestClient) -> None:
-    session_id = _new_session(client)
-    upload = _upload(
-        client,
-        session_id,
-        {"ratings": [{"title": "TV series", "year": 2020, "rating": 4.0}]},
-    )
-    assert upload.status_code == 200
-    item = client.get(f"/sessions/{session_id}/matches").json()["items"][0]
-
-    ignored = client.post(
-        f"/sessions/{session_id}/matches/ignore",
-        json={"film_id": item["film_id"]},
-    )
-    assert ignored.status_code == 200, ignored.text
-    body = ignored.json()
+    body = upload.json()
     assert body["session"]["status"] == "matched"
     assert body["counts"]["ignored"] == 1
     assert body["counts"]["needs_review"] == 0
-    assert body["items"] == []
+
+    matches = client.get(f"/sessions/{session_id}/matches")
+    assert matches.status_code == 200
+    match_body = matches.json()
+    assert match_body["items"] == []
+    assert len(match_body["unsupported_items"]) == 1
+    excluded = match_body["unsupported_items"][0]
+    assert excluded["title"] == "The Queen's Gambit"
+    assert excluded["rating"] == 4.0
+    assert excluded["status"] == "ignored"
 
 
 def test_rows_resolving_to_same_tmdb_id_are_merged(

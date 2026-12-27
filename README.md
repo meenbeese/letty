@@ -50,7 +50,8 @@ Main backend areas:
 - Optional recommendation filters support genre, language, certification, year, and runtime constraints.
 - A Next.js foundation is implemented with browser-only JSZip/PapaParse normalization and normalized API upload.
 - The frontend can display upload progress, rating thresholds, matching status, and manual TMDB match review.
-- Manual review can search TMDB movie results again or exclude unsupported rows from a session.
+- Unsupported titles with no TMDB movie candidates are automatically excluded from scoring and
+  listed in an expandable summary; ambiguous matches remain available for manual review.
 - The frontend can serve the recommendation grid with percentages, intervals, evidence, TMDB attribution, and feedback controls.
 - The frontend includes keyboard focus styles, skip navigation, live status/error announcements, labeled controls, and 360px-responsive layouts.
 - Per-run model cards persist artifact versions, training counts, CV selections, calibration weights, hybrid eligibility, and ranking parameters.

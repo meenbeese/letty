@@ -160,11 +160,27 @@ progress {
 }
 
 .threshold,
-.matches {
+.matches,
+.unsupported-summary {
   margin-top: 18px;
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 16px;
+}
+
+.unsupported-summary {
+  color: var(--muted);
+}
+
+.unsupported-summary summary {
+  color: var(--ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.unsupported-summary ul {
+  margin-bottom: 0;
+  padding-left: 22px;
 }
 
 .threshold {

@@ -55,6 +55,7 @@ export type MatchesResponse = {
   session: Session;
   counts: Record<string, number>;
   items: MatchItem[];
+  unsupported_items: MatchItem[];
 };
 
 export type RecommendationReason = {

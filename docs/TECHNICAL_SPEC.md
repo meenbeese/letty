@@ -34,7 +34,8 @@ Merge rows by normalised title + year and TMDB ID:
 
 Match to TMDB via title + year (±1), original title, runtime, and director:
 - Accept only unique matches.
-- Send ambiguous and unmatched rows to a manual picker.
+- Send ambiguous rows to a manual picker. Automatically exclude rows with no TMDB movie candidates
+  from scoring and report them in an expandable unsupported-titles summary.
 - Never guess.
 - Persist candidate IDs shown to the user so a manual selection can be validated.
 
@@ -187,7 +188,7 @@ These are implementation decisions not yet fixed by the product spec:
 Decisions made while building Milestones M0–M3 that clarify the spec:
 
 - **Strict matching:** TMDB search is called without its exact `year` filter, then candidates are checked locally for normalized title/original-title equality and `|candidate_year - query_year| <= 1`. A missing query year, missing candidate year, or more than one surviving candidate is never auto-matched. Title matching is exact after normalization (no fuzzy/substring matches). Runtime/director are not fetched during matching yet.
-- **Candidate checks on correction:** A manual correction must choose one of the candidate snapshots stored during matching or a later server-side TMDB movie search. Rows with no candidates can be excluded from that session; excluded ratings do not contribute to the user's model. TV series are not recommendation inputs.
+- **Candidate checks on correction:** A manual correction must choose one of the candidate snapshots stored during matching. Rows with no TMDB movie candidates are automatically excluded from that session; excluded ratings do not contribute to the user's model. TV series are not recommendation inputs.
 - **Deduplication:** Rows are first merged by normalized title + year. Rows that resolve to the same TMDB ID are then collapsed into one film record (flags OR-ed, rating preserved).
 - **Eligibility guard:** In addition to ≥20 ratings and both classes, at least 5 positives and 5 negatives are required for the outer 5-fold split. When an outer-training fold has fewer than 5 minority rows, inner CV adapts down from 5 folds (never below 2) rather than failing. The eligible-user threshold and these fold details should be confirmed as product policy.
 - **Vectorizer:** Categorical blocks are binary multi-hot; numeric `vote_average` and `log1p(vote_count)` are standardized on the fit corpus with missing values imputed to the mean. Frequency floors default to `min_df=3` with per-group overrides. Version is a hash of schema, floors, vocabulary, and numeric statistics.

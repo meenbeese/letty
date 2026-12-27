@@ -212,7 +212,12 @@ def match_pending_films(
     for film in pending:
         candidates = tmdb_client.search_movies(film.title, film.year)
         decision = decide_match(film.title, film.year, candidates)
-        _apply_decision(film, decision)
+        if decision.status == "unmatched" and not decision.candidates:
+            film.match_status = "ignored"
+            film.match_candidates = []
+            film.match_metadata = {"reason": "no_tmdb_movie_candidates"}
+        else:
+            _apply_decision(film, decision)
 
     _merge_duplicate_tmdb_films(session)
     finalize_matching_status(session)
@@ -261,6 +266,27 @@ def _ordered_review_items(session: SessionRecord) -> list[MatchItemOut]:
 
 def review_items(session: SessionRecord) -> list[MatchItemOut]:
     return _ordered_review_items(session)
+
+
+def unsupported_items(session: SessionRecord) -> list[MatchItemOut]:
+    films = [
+        film
+        for film in session.films
+        if film.match_status == "ignored"
+        and film.match_metadata.get("reason") == "no_tmdb_movie_candidates"
+    ]
+    films.sort(key=lambda film: (film.normalized_title, film.year or 0))
+    return [
+        MatchItemOut(
+            film_id=film.id,
+            title=film.title,
+            year=film.year,
+            rating=film.rating,
+            status=film.match_status,
+            candidates=[],
+        )
+        for film in films
+    ]
 
 
 def search_review_candidates(

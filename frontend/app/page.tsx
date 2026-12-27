@@ -7,8 +7,6 @@ import {
   getMatches,
   getRecommendations,
   getSession,
-  ignoreMatch,
-  searchMatchCandidates,
   submitFeedback,
   uploadNormalizedRows,
   type MatchItem,
@@ -25,9 +23,8 @@ export default function Home() {
   const [error, setError] = useState("");
   const [session, setSession] = useState<Session | null>(null);
   const [matchItems, setMatchItems] = useState<MatchItem[]>([]);
+  const [unsupportedItems, setUnsupportedItems] = useState<MatchItem[]>([]);
   const [selections, setSelections] = useState<Record<number, number>>({});
-  const [searchQueries, setSearchQueries] = useState<Record<number, string>>({});
-  const [busyMatchId, setBusyMatchId] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
   const [recommendations, setRecommendations] = useState<RecommendationItem[]>([]);
   const [feedbackRatings, setFeedbackRatings] = useState<Record<number, number>>({});
@@ -59,6 +56,9 @@ export default function Home() {
     try {
       const session = await createSession();
       setSession(session);
+      setMatchItems([]);
+      setUnsupportedItems([]);
+      setRecommendations([]);
       setStatus("Uploading normalized rows...");
       const result = await uploadNormalizedRows(session.id, parsed);
       setSession(result.session);
@@ -82,12 +82,15 @@ export default function Home() {
       if (current.status === "needs_review") {
         const response = await getMatches(sessionId);
         setMatchItems(response.items);
+        setUnsupportedItems(response.unsupported_items);
         setSelections({});
         setStatus(`${response.items.length} film match(es) need review.`);
         return;
       }
       if (current.status === "matched" || current.status === "ready") {
         setMatchItems([]);
+        const response = await getMatches(sessionId);
+        setUnsupportedItems(response.unsupported_items);
         if (current.status === "ready") {
           await loadRecommendations(sessionId);
         } else {
@@ -121,6 +124,7 @@ export default function Home() {
       const response = await confirmMatches(session.id, corrections);
       setSession(response.session);
       setMatchItems(response.items);
+      setUnsupportedItems(response.unsupported_items);
       setSelections({});
       if (response.items.length === 0) {
         await loadRecommendations(session.id);
@@ -129,56 +133,6 @@ export default function Home() {
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not confirm matches.");
-    }
-  }
-
-  async function handleSearchCandidates(item: MatchItem) {
-    if (!session) return;
-    setError("");
-    setBusyMatchId(item.film_id);
-    setStatus(`Searching TMDB movies for ${item.title}...`);
-    try {
-      const query = searchQueries[item.film_id] ?? item.title;
-      const response = await searchMatchCandidates(session.id, item.film_id, query);
-      setSession(response.session);
-      setMatchItems(response.items);
-      setSelections((current) => {
-        const next = { ...current };
-        delete next[item.film_id];
-        return next;
-      });
-      const updatedItem = response.items.find((candidate) => candidate.film_id === item.film_id);
-      setStatus(
-        updatedItem?.candidates.length
-          ? `Found ${updatedItem.candidates.length} TMDB movie candidate(s).`
-          : "No TMDB movies found. Try another title or exclude this row.",
-      );
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not search TMDB movies.");
-      setStatus("");
-    } finally {
-      setBusyMatchId(null);
-    }
-  }
-
-  async function handleIgnoreMatch(item: MatchItem) {
-    if (!session) return;
-    setError("");
-    setBusyMatchId(item.film_id);
-    try {
-      const response = await ignoreMatch(session.id, item.film_id);
-      setSession(response.session);
-      setMatchItems(response.items);
-      setSelections({});
-      if (response.items.length === 0 && response.session.status === "matched") {
-        await loadRecommendations(session.id);
-      } else {
-        setStatus(`${response.items.length} film match(es) still need review.`);
-      }
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not exclude this row.");
-    } finally {
-      setBusyMatchId(null);
     }
   }
 
@@ -287,6 +241,23 @@ export default function Home() {
         )}
         {status && <p className="status" role="status" aria-live="polite" aria-atomic="true">{status}</p>}
         {error && <p className="error" role="alert">{error}</p>}
+        {unsupportedItems.length > 0 && (
+          <details className="unsupported-summary">
+            <summary>
+              {unsupportedItems.length} unsupported title{unsupportedItems.length === 1 ? "" : "s"}{" "}
+              excluded — click to see details
+            </summary>
+            <ul>
+              {unsupportedItems.map((item) => (
+                <li key={item.film_id}>
+                  {item.title}
+                  {item.year ? ` (${item.year})` : ""}
+                  {item.rating !== null ? ` — ${item.rating}★` : ""}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
 
         {matchItems.length > 0 && (
           <section className="matches" aria-labelledby="match-review-heading">
@@ -304,92 +275,53 @@ export default function Home() {
                   {item.year ? ` (${item.year})` : ""}
                   {item.rating ? ` — ${item.rating}★` : ""}
                 </legend>
-                {item.candidates.length === 0 ? (
-                  <div className="no-candidates">
-                    <p>
-                      No TMDB movie candidates are available. Search by another title, or exclude
-                      this row. TV series cannot be used for film recommendations. Excluding a
-                      row removes its rating from this session.
-                    </p>
-                    <label htmlFor={`tmdb-search-${item.film_id}`}>Search TMDB movies</label>
-                    <div className="match-search">
+                {item.candidates.map((candidate) => (
+                  <div className="candidate-option" key={candidate.tmdb_id}>
+                    <label className="candidate">
                       <input
-                        id={`tmdb-search-${item.film_id}`}
-                        type="search"
-                        value={searchQueries[item.film_id] ?? item.title}
-                        onChange={(event) =>
-                          setSearchQueries((current) => ({
+                        type="radio"
+                        name={`match-${item.film_id}`}
+                        value={candidate.tmdb_id}
+                        checked={selections[item.film_id] === candidate.tmdb_id}
+                        onChange={() =>
+                          setSelections((current) => ({
                             ...current,
-                            [item.film_id]: event.target.value,
+                            [item.film_id]: candidate.tmdb_id,
                           }))
                         }
                       />
-                      <button
-                        type="button"
-                        onClick={() => handleSearchCandidates(item)}
-                        disabled={busyMatchId !== null}
-                      >
-                        Search
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      className="secondary-action"
-                      onClick={() => handleIgnoreMatch(item)}
-                      disabled={busyMatchId !== null}
-                    >
-                      Exclude from this session
-                    </button>
-                  </div>
-                ) : (
-                  item.candidates.map((candidate) => (
-                    <div className="candidate-option" key={candidate.tmdb_id}>
-                      <label className="candidate">
-                        <input
-                          type="radio"
-                          name={`match-${item.film_id}`}
-                          value={candidate.tmdb_id}
-                          checked={selections[item.film_id] === candidate.tmdb_id}
-                          onChange={() =>
-                            setSelections((current) => ({
-                              ...current,
-                              [item.film_id]: candidate.tmdb_id,
-                            }))
-                          }
-                        />
-                        <span className="candidate-info">
-                          <strong>
-                            {candidate.title}
-                            {candidate.year ? ` (${candidate.year})` : ""}
-                          </strong>
-                          <span className="candidate-meta">
-                            {candidate.vote_average
-                              ? `TMDB rating ${candidate.vote_average.toFixed(1)} · `
-                              : ""}
-                            ID {candidate.tmdb_id}
-                          </span>
+                      <span className="candidate-info">
+                        <strong>
+                          {candidate.title}
+                          {candidate.year ? ` (${candidate.year})` : ""}
+                        </strong>
+                        <span className="candidate-meta">
+                          {candidate.vote_average
+                            ? `TMDB rating ${candidate.vote_average.toFixed(1)} · `
+                            : ""}
+                          ID {candidate.tmdb_id}
                         </span>
-                      </label>
-                      <a
-                        className="candidate-tmdb-link"
-                        href={`https://www.themoviedb.org/movie/${candidate.tmdb_id}`}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        View
-                      </a>
-                      {candidate.overview && (
-                        <p className="candidate-overview">{candidate.overview}</p>
-                      )}
-                    </div>
-                  ))
-                )}
+                      </span>
+                    </label>
+                    <a
+                      className="candidate-tmdb-link"
+                      href={`https://www.themoviedb.org/movie/${candidate.tmdb_id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      View
+                    </a>
+                    {candidate.overview && (
+                      <p className="candidate-overview">{candidate.overview}</p>
+                    )}
+                  </div>
+                ))}
               </fieldset>
             ))}
             <button
               type="button"
               onClick={handleConfirmMatches}
-              disabled={uploading || busyMatchId !== null || Object.keys(selections).length === 0}
+              disabled={uploading || Object.keys(selections).length === 0}
             >
               Confirm selected matches
             </button>

@@ -116,6 +116,10 @@ class MatchesResponse(BaseModel):
     session: SessionOut
     counts: MatchCounts
     items: list[MatchItemOut] = Field(description="Ambiguous and unmatched films awaiting review.")
+    unsupported_items: list[MatchItemOut] = Field(
+        default_factory=list,
+        description="Films automatically excluded because TMDB returned no movie candidates.",
+    )
 
 
 class MatchCorrectionIn(StrictModel):
