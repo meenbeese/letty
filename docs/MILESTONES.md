@@ -10,7 +10,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] Local development config (`.env.example`, SQLite fallback for dev/tests, Postgres/Redis via Docker Compose)
 - [x] Lint, typecheck, and test commands documented in `README.md`
 - [x] CI workflow running backend lint, mypy, and tests
-- [ ] Extend CI with frontend typecheck/build once the Next.js app exists
+- [x] Extend CI with frontend typecheck/build once the Next.js app exists
 
 **Exit check:** `uv run pytest` passes; docs describe how to run the stack. (Backend passes: 205 tests; CI workflow added.)
 

@@ -1,11 +1,9 @@
 # Letty
 
-Letty is a FastAPI service that turns a parsed Letterboxd export into calibrated film
-recommendations. It combines a per-user content model, frozen MovieLens SVD++ item factors,
-nested-CV hybrid stacking, and a deterministic candidate-ranking pipeline.
-
-The browser-facing application is not implemented yet. The backend accepts normalized rows,
-matches them against TMDB, persists anonymous sessions, and serves top-20 recommendation runs.
+Letty turns a Letterboxd export into calibrated film recommendations. It combines a per-user
+content model, frozen MovieLens SVD++ item factors, nested-CV hybrid stacking, and a deterministic
+candidate-ranking pipeline. The Next.js frontend parses exports in the browser and sends only
+normalized rows to the FastAPI backend.
 
 ## Documentation
 
@@ -59,7 +57,7 @@ Main backend areas:
 - Inline and retry-aware RQ recommendation jobs.
 
 Remaining major work is tracked in [MILESTONES.md](docs/MILESTONES.md), including bootstrap
-intervals, optional filters, the Next.js frontend, offline benchmarks, and release gates.
+uncertainty, offline benchmarks, release gates, and compliance.
 
 ## Running locally
 
@@ -67,31 +65,53 @@ Requirements:
 
 - Python 3.13+
 - [uv](https://docs.astral.sh/uv/)
+- [Bun](https://bun.sh/)
 - Docker only for PostgreSQL, Redis, and RQ mode
 
-Backend:
+### Run the backend and frontend
+
+From the repository root, create the backend environment file:
 
 ```bash
 cp .env.example .env
+```
+
+In terminal 1, start the API:
+
+```bash
 cd backend
 uv sync
 uv run uvicorn letty.main:create_app --factory --reload
 ```
 
-The API is available at `http://localhost:8000`; interactive OpenAPI documentation is at
-`http://localhost:8000/docs`.
+In terminal 2, start the frontend:
 
-Development defaults to SQLite and inline jobs. Set `LETTY_TMDB_API_KEY` or
-`LETTY_TMDB_BEARER_TOKEN` for live matching.
+```bash
+cd frontend
+cp .env.example .env.local
+bun install
+bun run dev
+```
 
-Docker Compose:
+The frontend is at `http://localhost:3000`; the API and interactive OpenAPI docs are at
+`http://localhost:8000` and `http://localhost:8000/docs`. The frontend's
+`NEXT_PUBLIC_API_BASE_URL` defaults to `http://localhost:8000`.
+
+Local backend development defaults to SQLite and inline jobs, so Docker is not needed for this
+workflow. Set `LETTY_TMDB_API_KEY` or `LETTY_TMDB_BEARER_TOKEN` in the root `.env` to enable live
+TMDB matching. ZIP and CSV parsing happens in the browser; only normalized rating, watched, and
+watchlist rows are sent to the API.
+
+### Run with Docker Compose
 
 ```bash
 cp .env.example .env
 docker compose up --build
 ```
 
-Set `LETTY_QUEUE_MODE=rq` to route matching and scoring through RQ.
+Compose starts the frontend, API, PostgreSQL, and Redis. The frontend and API are available at the
+same localhost URLs listed above. Set `LETTY_QUEUE_MODE=rq` in `.env` to route matching and
+scoring through the Redis worker.
 
 ## Development checks
 
@@ -102,7 +122,8 @@ uv run ruff check src tests
 uv run mypy src
 ```
 
-The same backend checks run in `.github/workflows/ci.yml`.
+The same backend and frontend checks run in `.github/workflows/ci.yml`. CI uses Bun for frontend
+install, typecheck, lint, tests, and production build.
 
 ## API surface
 
