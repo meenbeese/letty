@@ -1,0 +1,150 @@
+# Letty
+
+Upload a Letterboxd export, predict how likely you are to rate each unseen film **≥3.5★**, and (once the serving layer lands) get ranked recommendations with a calibrated confidence percentage.
+
+> **Status:** early implementation. The anonymous session API, Letterboxd-row import, strict TMDB matching, film feature vectorizer, nested-CV content model, and isotonic calibration core are implemented and tested. Candidate generation, collaborative filtering, stacker, recommendation serving, feedback, and the Next.js app are next.
+
+## Documentation
+
+- [Technical spec](docs/TECHNICAL_SPEC.md) — full product/technical requirements plus implementation notes
+- [Milestones](docs/MILESTONES.md) — M0–M7 with checkboxes and exit checks
+
+## What works today
+
+| Area | Status |
+|---|---|
+| Anonymous sessions (`POST /sessions`, `GET /sessions/{id}`) | Implemented |
+| Parsed row upload (`POST /sessions/{id}/ratings`) | Implemented |
+| Merge rules for ratings / watched / watchlist rows | Implemented |
+| Strict TMDB title + year (±1) / original-title matching | Implemented |
+| Review queue + manual corrections (`GET/POST /sessions/{id}/matches`) | Implemented |
+| Inline matching and Redis/RQ enqueue path | Implemented; RQ integration test pending |
+| Film feature vectorizer (sparse, frequency-floored, versioned) | Implemented |
+| Per-user L2 logistic content model with nested 5-fold CV | Implemented |
+| Nested OOF scores + isotonic calibration shrunk to a reliability curve | Implemented (curve artifact pending) |
+| Candidate generation, ranking, diversity, serving | Not yet |
+| CF fold-in, stacker, bootstrap intervals | Not yet |
+| `GET /recommendations`, `POST /feedback` | Not yet |
+| Next.js frontend (ZIP parsing in browser) | Not yet |
+
+## Quick start (backend)
+
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.11+.
+
+```bash
+cp .env.example .env
+# Optional for live matching: set LETTY_TMDB_BEARER_TOKEN in .env
+cd backend
+uv sync
+uv run uvicorn letty.main:create_app --factory --reload
+```
+
+The API listens on `http://localhost:8000`. Interactive docs: `http://localhost:8000/docs`.
+
+The default local config uses SQLite (`backend/letty.db`) and inline matching, so no Docker or Redis is needed for development. Tables are created automatically on startup (prototype shortcut; migrations come before any real deployment).
+
+### Checks
+
+```bash
+cd backend
+uv run pytest
+uv run ruff check src tests
+uv run mypy src
+```
+
+The same backend checks run in `.github/workflows/ci.yml`.
+
+### Docker Compose (Postgres + Redis + API + worker)
+
+```bash
+cp .env.example .env
+# Optionally set LETTY_QUEUE_MODE=rq in .env to enqueue matching to the RQ worker.
+docker compose up --build
+```
+
+With `LETTY_QUEUE_MODE=inline`, uploads match synchronously inside the API process. With `rq`, uploads return `202` with pending rows and the worker runs `letty.jobs.match_session_job` and updates the session.
+
+## API walkthrough
+
+All examples use a local server on port 8000.
+
+```bash
+# 1. Create an anonymous session
+SESSION_ID=$(curl -s -X POST http://localhost:8000/sessions | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
+
+# 2. Send normalised rows (parsed from Letterboxd in the browser; never the raw ZIP)
+curl -s -X POST "http://localhost:8000/sessions/$SESSION_ID/ratings" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "ratings": [
+      {"title": "Inception", "year": 2010, "rating": 4.5},
+      {"title": "Dune", "year": 2021, "rating": 5.0}
+    ],
+    "watched": [{"title": "Some Documentary", "year": 2020}],
+    "watchlist": [{"title": "Arrival", "year": 2016}]
+  }'
+
+# 3. Review ambiguous / unmatched rows with their TMDB candidate snapshots
+curl -s "http://localhost:8000/sessions/$SESSION_ID/matches"
+
+# 4. Confirm a manual pick from the stored candidates
+curl -s -X POST "http://localhost:8000/sessions/$SESSION_ID/matches" \
+  -H 'Content-Type: application/json' \
+  -d '{"corrections": [{"film_id": 2, "tmdb_id": 438631}]}'
+
+# 5. Poll session status (useful in RQ mode)
+curl -s "http://localhost:8000/sessions/$SESSION_ID"
+```
+
+### Request semantics
+
+- `ratings`: `title`, optional `year`, `rating` in 0.5★ increments from 0.5 to 5.0.
+- `watched`: `title`, optional `year`. Watched-only films are **excluded as seen**, never treated as positives.
+- `watchlist`: `title`, optional `year`. Membership is stored as a **filter flag only**; it is not a rating or watch signal.
+- Extra fields (for example `letterboxd_uri` or dates) are rejected with `422`. Re-uploading to a session replaces its film set and clears old recommendations.
+- A match is automatic only when normalized title or original title is equal **and** exactly one candidate has a year within ±1. Everything else requires manual confirmation. Candidate IDs not present in the stored review snapshot are rejected.
+- A manual correction sets the row to `manual`; if two rows resolve to the same TMDB ID they are merged into one user-film record.
+
+### Session statuses
+
+`created → queued/matching → needs_review → matched → (later: scoring → ready)`. Any job failure sets `failed` with a readable `error`.
+
+## Project layout
+
+```text
+.
+├── docs/
+│   ├── TECHNICAL_SPEC.md
+│   └── MILESTONES.md
+├── backend/
+│   ├── pyproject.toml
+│   ├── Dockerfile
+│   ├── src/letty/
+│   │   ├── api.py, main.py        # FastAPI routes and app factory
+│   │   ├── models.py, db.py       # SQLAlchemy persistence
+│   │   ├── schemas.py             # strict request/response contracts
+│   │   ├── normalize.py, matching.py, tmdb.py
+│   │   ├── import_service.py      # merge, dedupe, review, corrections
+│   │   ├── jobs.py                # inline / RQ matching orchestration
+│   │   ├── features/              # film dataclass + sparse vectorizer
+│   │   └── modeling/              # nested-CV content model + calibration
+│   └── tests/
+├── docker-compose.yml
+├── .env.example
+└── README.md
+```
+
+## Implementation notes and known limits
+
+- **TMDB matching** uses search results only; runtime/director disambiguation and manual free-search (for unmatched rows with no candidates) are not built yet.
+- **Eligibility:** the content model needs ≥20 usable ratings, both classes, and at least 5 positives and 5 negatives so the outer 5-fold CV is stratified. Inner folds adapt down from 5 when an outer-training fold has fewer minority rows.
+- **Calibration:** the isotonic calibrator blends the user curve with a supplied `ReliabilityCurve` by `n / (n + prior_strength)`. The MovieLens-derived curve artifact and the serving-side refusal to show uncalibrated percentages are not wired yet.
+- **Bootstrap intervals, SVD++ fold-in, stacker, and diversity caps** are not implemented yet. See [docs/MILESTONES.md](docs/MILESTONES.md).
+- **Frontend** does not exist yet; browsers must parse exports themselves when it lands.
+
+## Data and attribution
+
+- This product uses the TMDB API but is not endorsed or certified by TMDB. TMDB data is for non-commercial use with attribution and must not be cached beyond six months; a commercial launch requires a licence.
+- MovieLens data is not integrated yet. Its licence must be confirmed before use, and commercial collaborative filtering needs licensed or opt-in data.
+- Confidence is conditional on watching. Selection bias from only-rated films must be disclosed in the UI and monitored in evaluation.
+- Raw ZIP/CSV uploads, watched dates, and Letterboxd URIs are never persisted by the API.

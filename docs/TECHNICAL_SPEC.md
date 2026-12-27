@@ -1,0 +1,197 @@
+# Technical Spec — “Letty”
+
+**Status:** Draft v0.1  
+**Product goal:** Upload a Letterboxd export, predict how likely the user is to rate each unseen film ≥3.5★, and return ranked recommendations with a calibrated confidence percentage.  
+**Scope:** Films only; no Letterboxd login. Non-commercial prototype using TMDB and MovieLens.
+
+---
+
+## 1. Architecture
+
+- **Frontend:** Next.js. Parses the ZIP in-browser with JSZip + PapaParse; sends only normalised rating rows to the API.
+- **Backend:** FastAPI + Postgres + Redis queue. Python workers run TMDB matching, feature building, model training, and scoring with scikit-learn / scipy.sparse.
+- **Offline artifacts:** TMDB film feature matrix and MovieLens SVD++ item factors, stored in object storage and versioned. TMDB data is refreshed within its caching limit.
+- **Flow:** upload → parse → TMDB match → feature vector → train per-user ranker → calibrate → score candidates → diversify → store top 20.
+
+### 1.1 Trust boundaries
+
+- Raw ZIP contents and unparsed CSV files never leave the browser and are never stored by the API.
+- The API accepts only normalised rating/watched/watchlist rows (title, year, rating, optional watched date).
+- Anonymous session IDs are opaque UUIDs and carry no account or Letterboxd identity.
+- TMDB and MovieLens data are retained only as long as their licences and caching limits allow.
+
+---
+
+## 2. Import and matching
+
+Read `ratings.csv`, `watched.csv`, and optionally `watchlist.csv`; ignore all other files.
+
+Merge rows by normalised title + year and TMDB ID:
+- `ratings.csv` provides the rating label for a film.
+- `watched.csv` entries without ratings are used **only** to exclude seen films.
+- `watchlist.csv` is a **filter**, not a positive signal.
+- Duplicate rows (for example the same film in `ratings.csv` and `watched.csv`) collapse into one user-film record with the rating retained.
+
+Match to TMDB via title + year (±1), original title, runtime, and director:
+- Accept only unique matches.
+- Send ambiguous and unmatched rows to a manual picker.
+- Never guess.
+- Persist candidate IDs shown to the user so a manual selection can be validated.
+
+---
+
+## 3. ML pipeline
+
+### 3.1 Label
+
+`y = 1` if `rating >= 3.5★`, else `y = 0`.
+
+### 3.2 Film features (TMDB)
+
+- genres
+- keywords
+- director
+- top cast
+- collection
+- decade
+- runtime bucket
+- original language
+- certification
+- `vote_average`
+- `log1p(vote_count)`
+
+Representation: sparse, frequency-floored, versioned. A film's TMDB similar/recommendations results are **candidate sources only, never features**.
+
+### 3.3 Model A — content preference
+
+- L2-regularised logistic regression trained per user on their ratings.
+- Regularisation chosen by nested 5-fold CV.
+- Requires at least 20 usable ratings, with both positive and negative examples.
+
+### 3.4 Model B — collaborative
+
+- Biased matrix factorisation (SVD++, 64 factors) trained offline on MovieLens Latest, linked through `links.csv`.
+- For each user, freeze item factors and solve a ridge least-squares fold-in for their user bias and latent vector using their mapped ratings.
+- Disabled when fewer than 10 ratings map to MovieLens films.
+- Films absent from MovieLens receive no CF score.
+
+### 3.5 Stacker
+
+Regularised logistic regression over:
+- out-of-fold content logit,
+- CF prediction (when available),
+- quality prior.
+
+Sparse histories shrink toward a global fallback blend or content-only.
+
+### 3.6 Calibration
+
+Nested out-of-fold procedure:
+
+1. Inner CV generates scores to train the stacker.
+2. Outer CV generates unbiased stacker scores for calibration.
+3. Fit isotonic regression on those scores against `y`, shrunk toward a global reliability curve derived from MovieLens users.
+4. Refit base models on all user ratings and apply the calibrator.
+
+Output is:
+
+`p_{u,i} ≈ P(rating ≥ 3.5 | user watched film i)`
+
+- A 200-resample bootstrap over the user's ratings gives a confidence interval.
+- Users below the data threshold receive no percentage.
+
+### 3.7 Candidate generation, ranking, serving
+
+- **Candidate pool:** unseen films with ≥50 TMDB votes, plus TMDB neighbours and CF top items of the user's ≥4★ films.
+- Score all candidates.
+- Apply diversity caps (genre / franchise / director) and optional filters.
+- Return the top 20.
+- **Display:** rounded percentage, range, and evidence such as strongest feature contributions or nearest rated films.
+- Display is capped at 95%.
+
+---
+
+## 4. API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /sessions` | Create anonymous session |
+| `POST /sessions/{id}/ratings` | Upload parsed rating/watched rows |
+| `GET /sessions/{id}/matches` | Review ambiguous TMDB matches |
+| `POST /sessions/{id}/matches` | Confirm corrections |
+| `GET /sessions/{id}/recommendations` | Ranked results, confidence, reasons |
+| `POST /sessions/{id}/feedback` | Seen rating or `not_interested` |
+
+`not_interested` is not a negative rating. Raw ZIP data is never stored.
+
+Persist only:
+- TMDB IDs,
+- ratings,
+- matched metadata,
+- recommendation history.
+
+---
+
+## 5. Evaluation
+
+### 5.1 Offline
+
+Per-user temporal / 20% holdout on MovieLens + TMDB features.
+
+Baselines:
+- popularity,
+- content-only,
+- CF-only,
+- hybrid.
+
+Metrics:
+- NDCG@10,
+- Recall@20,
+- Brier,
+- ECE.
+
+### 5.2 In-app backtest
+
+- Hide a stratified 20% of ratings for users with ≥30 ratings.
+- Report ranking accuracy and calibration on the hidden set.
+
+### 5.3 Release gates
+
+- Hybrid beats the best single-component model on NDCG@10.
+- Aggregate ECE ≤ 0.05 for users with ≥50 ratings.
+- ≥95% TMDB match rate on test exports.
+- Top-20 ready in <20s p95 for 1,000 ratings.
+
+---
+
+## 6. Constraints and compliance
+
+- **TMDB:** non-commercial use with logo and notice; no caching beyond six months; commercial launch requires a licence.
+- **MovieLens:** confirm dataset licence; use licensed or opt-in data for commercial CF.
+- **Bias:** confidence is conditional on watching. Selection bias from only-rated films is disclosed and monitored.
+
+---
+
+## 7. Open questions / decisions to record
+
+These are implementation decisions not yet fixed by the product spec:
+
+- Exact diversity caps (initial proposal: max 3 films per genre, 1 per franchise/collection, 2 per director in the top 20).
+- Whether the top-20 request blocks or streams progress over SSE/polling while training runs.
+- What runtime/director metadata a user supplies for TMDB matching, given Letterboxd exports do not include either field. Initial rule: title + year uniqueness is mandatory; runtime/director break ties only when the user or matched metadata provides them.
+- Whether bootstrap intervals resample only calibration rows or refit the base model. Initial proposal: resample user ratings, refit the selected base specification and calibrator, and report a percentile interval.
+- Cold-start behaviour when the global reliability curve artifact is missing. Initial rule: refuse to display percentages rather than show an uncalibrated number.
+
+## 8. Implementation notes (current)
+
+Decisions made while building Milestones M0–M3 that clarify the spec:
+
+- **Strict matching:** TMDB search is called without its exact `year` filter, then candidates are checked locally for normalized title/original-title equality and `|candidate_year - query_year| <= 1`. A missing query year, missing candidate year, or more than one surviving candidate is never auto-matched. Title matching is exact after normalization (no fuzzy/substring matches). Runtime/director are not fetched during matching yet.
+- **Candidate checks on correction:** A manual correction must choose one of the candidate snapshots stored during matching. Manual free-search is not enabled yet; unmatched rows with no candidates remain in review until that is built.
+- **Deduplication:** Rows are first merged by normalized title + year. Rows that resolve to the same TMDB ID are then collapsed into one film record (flags OR-ed, rating preserved).
+- **Eligibility guard:** In addition to ≥20 ratings and both classes, at least 5 positives and 5 negatives are required for the outer 5-fold split. When an outer-training fold has fewer than 5 minority rows, inner CV adapts down from 5 folds (never below 2) rather than failing. The eligible-user threshold and these fold details should be confirmed as product policy.
+- **Vectorizer:** Categorical blocks are binary multi-hot; numeric `vote_average` and `log1p(vote_count)` are standardized on the fit corpus with missing values imputed to the mean. Frequency floors default to `min_df=3` with per-group overrides. Version is a hash of schema, floors, vocabulary, and numeric statistics.
+- **L2 logistic regression:** scikit-learn's `l1_ratio=0.0` form is used for explicit L2 (requires scikit-learn ≥1.8). C is chosen by log loss on shared stratified folds, ties going to stronger regularization.
+- **Calibration:** Isotonic regression is fit on outer-fold OOF probabilities and blended with the supplied `ReliabilityCurve` using weight `n / (n + prior_strength)`, default `prior_strength=20`. The production global curve artifact does not exist yet; tests inject curves. Display capping belongs to the serving/ranking layer.
+- **Raw-row persistence:** Only title, year, rating, watched/seen/watchlist flags, TMDB IDs, candidate snapshots, and matched metadata are stored. Watched dates and Letterboxd URIs are not accepted by the API.
+- **Background jobs:** `LETTY_QUEUE_MODE=inline` matches inside the upload request. `LETTY_QUEUE_MODE=rq` stores pending rows and enqueues `letty.jobs.match_session_job` on Redis/RQ; failure to enqueue marks the session failed.

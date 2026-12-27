@@ -1,0 +1,107 @@
+# Milestones — “Letty”
+
+Each milestone ends with a demonstrable result and automated checks where practical. Status is updated as work lands.
+
+## M0 — Foundation and contracts
+**Outcome:** The repo runs locally, the spec and API contract are written down, and CI can execute tests.
+
+- [x] Technical spec and milestone plan in `docs/`
+- [x] Python backend project (`uv`, FastAPI, SQLAlchemy, scikit-learn/scipy)
+- [x] Local development config (`.env.example`, SQLite fallback for dev/tests, Postgres/Redis via Docker Compose)
+- [x] Lint, typecheck, and test commands documented in `README.md`
+- [x] CI workflow running backend lint, mypy, and tests
+- [ ] Extend CI with frontend typecheck/build once the Next.js app exists
+
+**Exit check:** `uv run pytest` passes; docs describe how to run the stack. (Backend passes: 57 tests; CI workflow added.)
+
+## M1 — Session API, import, and TMDB matching
+**Outcome:** A parsed Letterboxd export can be uploaded, matched against TMDB, reviewed, and corrected without storing raw ZIP data.
+
+- [x] Anonymous session creation and persistence
+- [x] Normalised rating/watched/watchlist upload and merge rules
+- [x] Strict TMDB matcher: unique title + year (±1), original title, never guess
+- [x] Ambiguous/unmatched review queue with candidate snapshots
+- [x] Manual match confirmation endpoint (validated against stored candidates only)
+- [x] Seen/watched-only and watchlist exclusion semantics
+- [x] Inline matching and RQ enqueue path (Redis worker path needs an integration test with Redis)
+- [ ] Live TMDB smoke test with a real API token
+- [ ] Next.js ZIP parser (JSZip + PapaParse) and manual match UI
+
+**Exit check:** Fixture export yields matched, ambiguous, and unmatched rows deterministically; corrections persist. (Covered by API tests; live smoke/UI pending.)
+
+## M2 — Versioned data artifacts and feature store
+**Outcome:** Offline artifacts can be built, versioned, loaded by the API, and refreshed safely.
+
+- [ ] TMDB film feature extraction and frequency-floor configuration
+- [ ] Artifact manifest (schema version, dataset/version IDs, created-at, checksum, expiry ≤ 6 months)
+- [ ] Object-storage adapter and local filesystem adapter
+- [ ] Candidate catalogue snapshot (vote count ≥ 50) with TMDB similar/recommendations as candidate edges only
+- [ ] MovieLens Latest loader, `links.csv` linkage, and SVD++ 64-factor training job
+- [ ] Tests for feature leakage guards (neighbours never enter features)
+
+**Exit check:** A rebuild produces a new immutable artifact version loadable by the scorer.
+
+## M3 — Content model and out-of-fold evaluation
+**Outcome:** For a user with ≥20 ratings and both classes, the service trains a per-user content ranker and reports honest out-of-fold scores.
+
+- [x] Sparse film feature vectorizer with configurable frequency floors
+- [x] L2 logistic regression with nested 5-fold regularisation selection
+- [x] Threshold checks (≥20 usable ratings, positives and negatives; ≥5 per class for 5-fold outer CV)
+- [x] Nested out-of-fold score generation (inner folds adapt down from 5 only when an outer-train fold has fewer minority rows)
+- [x] Leakage-guard test: unique one-hot rows show no in-fold target leakage
+- [ ] Per-user model card/debug summary persisted with job metadata
+- [ ] Dedicated tests for a fully separable user and a pure-noise user beyond the existing synthetic fixtures
+
+**Exit check:** Nested CV never trains on the fold it scores; tests fail if it does. (Satisfied by `test_outer_fold_target_is_never_used_for_training`.)
+
+## M4 — Collaborative fold-in, stacker, and calibration
+**Outcome:** Eligible users receive a hybrid score and a calibrated probability with uncertainty.
+
+- [ ] SVD++ fold-in (ridge least squares) from frozen item factors
+- [ ] CF eligibility check (≥10 mapped ratings); absent films get no CF score
+- [ ] Regularised logistic stacker with shrinkage toward global blend/content-only
+- [ ] Inner/outer nested CV wired for all stacker inputs
+- [x] Isotonic calibrator on nested OOF scores, shrunk toward a supplied global reliability curve (content-only path)
+- [ ] 200-resample bootstrap confidence interval
+- [ ] Refuse to show a percentage when user or global calibration data is insufficient (serving layer)
+- [ ] Reliability curve import pipeline and artifact versioning; wire `ReliabilityCurve` loading to an artifact
+
+**Exit check:** Outputs pass calibration sanity tests; Brier/ECE reported on holdout evaluation.
+
+## M5 — Candidate generation, ranking, diversity, and serving
+**Outcome:** A ready session serves a top-20 list with capped percentages, ranges, and evidence.
+
+- [ ] Candidate pool (seen/watchlist excluded, vote floor, neighbours, CF top items of ≥4★ films)
+- [ ] Batch scoring, diversity caps (genre/franchise/director), optional filters
+- [ ] Evidence generation (strongest feature contributions, nearest rated films)
+- [ ] Top-20 persistence and recommendation history
+- [ ] Feedback endpoint (`seen` with optional rating; `not_interested` stored separately)
+- [ ] End-to-end fixture test with no external services
+- [ ] Background worker path (Redis queue) with idempotent job retries
+
+**Exit check:** Fixture user receives 20 ranked, diversified recommendations in under a second in tests; feedback does not become a rating.
+
+## M6 — Next.js frontend
+**Outcome:** A user can go from ZIP upload to review and recommendations entirely in the browser.
+
+- [ ] Client-side ZIP/CSV parsing with JSZip + PapaParse; only normalised rows sent
+- [ ] Upload progress and data-threshold messaging
+- [ ] Match review / manual picker
+- [ ] Recommendations grid with percentage, interval, evidence, TMDB attribution/logo
+- [ ] Feedback controls (`seen`, `not_interested`)
+- [ ] Accessibility and mobile layout pass
+
+**Exit check:** Production build passes; network inspection confirms no raw CSV/ZIP is uploaded.
+
+## M7 — Evaluation, release gates, and compliance
+**Outcome:** The prototype can be measured against the release gates and has documented compliance posture.
+
+- [ ] Offline MovieLens holdout benchmark (popularity, content-only, CF-only, hybrid)
+- [ ] Metrics: NDCG@10, Recall@20, Brier, ECE
+- [ ] In-app stratified 20% backtest for users with ≥30 ratings
+- [ ] Gate: hybrid beats best single component on NDCG@10
+- [ ] Gate: aggregate ECE ≤ 0.05 for users with ≥50 ratings
+- [ ] Gate: ≥95% TMDB match rate on test exports
+- [ ] Gate: top-20 ready <20s p95 at 1,000 ratings
+- [ ] Bias/selection-bias disclosure and monitoring notes
+- [ ] TMDB caching/expiry job and attribution audit; MovieLens licence check
