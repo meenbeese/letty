@@ -16,7 +16,7 @@ from letty.import_service import (
     review_items,
 )
 from letty.jobs import start_recommendation_scoring, upload_and_match
-from letty.modeling.calibration import ReliabilityCurve
+from letty.modeling.calibration import ReliabilityCurve, load_reliability_curve
 from letty.models import RecommendationRun, SessionRecord
 from letty.recommendations import (
     RecommendationsUnavailableError,
@@ -64,13 +64,16 @@ def _catalogue(request: Request) -> LoadedCatalogue:
 
 
 def _reliability_curve(request: Request) -> ReliabilityCurve:
-    curve: ReliabilityCurve | None = request.app.state.reliability_curve
-    if curve is None:
+    injected: ReliabilityCurve | None = request.app.state.reliability_curve
+    if injected is not None:
+        return injected
+    try:
+        return load_reliability_curve(request.app.state.artifact_store).curve
+    except ArtifactError as exc:
         raise RecommendationsUnavailableError(
             "global reliability curve is unavailable; refusing to display uncalibrated "
-            "percentages"
-        )
-    return curve
+            f"percentages: {exc}"
+        ) from exc
 
 
 def _recommendations_response(

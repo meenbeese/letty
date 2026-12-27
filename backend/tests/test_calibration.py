@@ -1,9 +1,25 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
 import numpy as np
 import pytest
 
-from letty.modeling.calibration import IsotonicCalibrator, ReliabilityCurve
+from letty.artifacts import (
+    ArtifactExpiredError,
+    ArtifactIntegrityError,
+    FileSystemArtifactStore,
+)
+from letty.modeling.calibration import (
+    RELIABILITY_CURVE_ARTIFACT_KIND,
+    RELIABILITY_CURVE_FILENAME,
+    RELIABILITY_CURVE_SCHEMA_VERSION,
+    IsotonicCalibrator,
+    ReliabilityCurve,
+    build_reliability_curve_artifact,
+    load_reliability_curve,
+)
 
 
 def test_reliability_curve_interpolates_and_clips() -> None:
@@ -87,3 +103,72 @@ def test_calibrator_input_validation() -> None:
         calibrator.predict([0.5, float("nan")])
     with pytest.raises(ValueError):
         calibrator.predict([[0.5, 0.6]])
+
+
+def test_reliability_curve_artifact_roundtrip(tmp_path: Path) -> None:
+    store = FileSystemArtifactStore(tmp_path / "artifacts")
+    created = datetime(2026, 1, 1, tzinfo=UTC)
+    manifest = build_reliability_curve_artifact(
+        store,
+        [(0.0, 0.1), (0.5, 0.4), (1.0, 0.9)],
+        version="reliability-v1",
+        created_at=created,
+        expires_at=created + timedelta(days=30),
+    )
+
+    assert manifest.kind == RELIABILITY_CURVE_ARTIFACT_KIND
+    assert manifest.metadata["schema_version"] == RELIABILITY_CURVE_SCHEMA_VERSION
+    assert manifest.metadata["point_count"] == 3
+    assert [entry.path for entry in manifest.files] == [RELIABILITY_CURVE_FILENAME]
+
+    loaded = load_reliability_curve(
+        store,
+        now=created + timedelta(days=1),
+    )
+    assert loaded.manifest == manifest
+    assert loaded.curve.predict([0.25, 0.75]).tolist() == pytest.approx([0.25, 0.65])
+
+
+def test_reliability_curve_artifact_resolve_and_expiry(tmp_path: Path) -> None:
+    store = FileSystemArtifactStore(tmp_path / "artifacts")
+    created = datetime(2026, 1, 1, tzinfo=UTC)
+    store_manifest = build_reliability_curve_artifact(
+        store,
+        [(0.0, 0.2), (1.0, 0.8)],
+        created_at=created,
+        expires_at=created + timedelta(days=10),
+    )
+
+    loaded = load_reliability_curve(store, now=created + timedelta(days=9))
+    assert loaded.manifest.version == store_manifest.version
+    with pytest.raises(ArtifactExpiredError):
+        load_reliability_curve(store, now=created + timedelta(days=10))
+    with pytest.raises(ArtifactExpiredError):
+        load_reliability_curve(
+            store,
+            version=store_manifest.version,
+            now=created + timedelta(days=10),
+        )
+
+
+def test_reliability_curve_artifact_rejects_bad_payload(tmp_path: Path) -> None:
+    store = FileSystemArtifactStore(tmp_path / "artifacts")
+    created = datetime(2026, 1, 1, tzinfo=UTC)
+    manifest = build_reliability_curve_artifact(
+        store,
+        [(0.0, 0.2), (1.0, 0.8)],
+        version="reliability-v1",
+        created_at=created,
+        expires_at=created + timedelta(days=30),
+    )
+    store.root.joinpath(
+        RELIABILITY_CURVE_ARTIFACT_KIND,
+        manifest.version,
+        RELIABILITY_CURVE_FILENAME,
+    ).write_text(
+        '{"schema_version":"reliability-curve-v1","x":[0,1],"y":[0.8,0.2]}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ArtifactIntegrityError):
+        load_reliability_curve(store, now=created)

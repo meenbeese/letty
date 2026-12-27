@@ -1,11 +1,33 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from sklearn.isotonic import IsotonicRegression
+
+from letty.artifacts.errors import ArtifactExpiredError, ArtifactIntegrityError
+from letty.artifacts.manifest import ArtifactManifest
+from letty.artifacts.store import ArtifactStore
+
+RELIABILITY_CURVE_ARTIFACT_KIND = "reliability_curve"
+RELIABILITY_CURVE_SCHEMA_VERSION = "reliability-curve-v1"
+RELIABILITY_CURVE_FILENAME = "reliability_curve.json"
+MAX_RELIABILITY_CURVE_DAYS = 180
+
+
+def _require_aware_utc(value: datetime, *, field_name: str) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{field_name} must be timezone-aware")
+    return value.astimezone(UTC)
+
+
+def default_reliability_curve_version(created: datetime) -> str:
+    return f"reliability-{created.strftime('%Y%m%dT%H%M%SZ')}"
 
 
 def _as_1d_float(values: ArrayLike, name: str) -> NDArray[np.float64]:
@@ -63,6 +85,183 @@ class ReliabilityCurve:
         clipped = np.clip(values, 0.0, 1.0)
         interpolated = np.interp(clipped, np.asarray(self.x), np.asarray(self.y))
         return np.asarray(interpolated, dtype=np.float64)
+
+
+@dataclass(frozen=True)
+class LoadedReliabilityCurve:
+    manifest: ArtifactManifest
+    curve: ReliabilityCurve
+
+
+def encode_reliability_curve(curve: ReliabilityCurve) -> bytes:
+    payload = {
+        "schema_version": RELIABILITY_CURVE_SCHEMA_VERSION,
+        "x": list(curve.x),
+        "y": list(curve.y),
+    }
+    return (
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+        + b"\n"
+    )
+
+
+def _parse_curve_payload(data: bytes) -> ReliabilityCurve:
+    try:
+        payload = json.loads(
+            data.decode("utf-8"),
+            parse_constant=lambda value: (_ for _ in ()).throw(
+                ValueError(f"invalid JSON constant {value}")
+            ),
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise ArtifactIntegrityError(
+            f"{RELIABILITY_CURVE_FILENAME} is not valid JSON: {exc}"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise ArtifactIntegrityError(f"{RELIABILITY_CURVE_FILENAME} must contain an object")
+    if set(payload) != {"schema_version", "x", "y"}:
+        raise ArtifactIntegrityError(
+            f"{RELIABILITY_CURVE_FILENAME} must contain exactly schema_version, x, and y"
+        )
+    if payload["schema_version"] != RELIABILITY_CURVE_SCHEMA_VERSION:
+        raise ArtifactIntegrityError("reliability curve manifest has an unexpected schema_version")
+    x = payload["x"]
+    y = payload["y"]
+    if (
+        not isinstance(x, list)
+        or not isinstance(y, list)
+        or len(x) != len(y)
+        or not x
+    ):
+        raise ArtifactIntegrityError("reliability curve payload must contain paired x/y arrays")
+    if any(
+        isinstance(value, bool) or not isinstance(value, int | float)
+        for value in (*x, *y)
+    ):
+        raise ArtifactIntegrityError("reliability curve coordinates must be numbers")
+    try:
+        pairs = [(float(x_value), float(y_value)) for x_value, y_value in zip(x, y, strict=True)]
+        curve = ReliabilityCurve.from_pairs(pairs)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ArtifactIntegrityError(
+            f"{RELIABILITY_CURVE_FILENAME} contains an invalid reliability curve"
+        ) from exc
+    return curve
+
+
+def publish_reliability_curve(
+    store: ArtifactStore,
+    curve: ReliabilityCurve,
+    *,
+    version: str | None = None,
+    created_at: datetime | None = None,
+    expires_at: datetime | None = None,
+) -> ArtifactManifest:
+    created = (
+        datetime.now(UTC)
+        if created_at is None
+        else _require_aware_utc(created_at, field_name="created_at")
+    )
+    resolved_version = (
+        version if version is not None else default_reliability_curve_version(created)
+    )
+    resolved_expiry = (
+        expires_at
+        if expires_at is not None
+        else created + timedelta(days=MAX_RELIABILITY_CURVE_DAYS)
+    )
+    resolved_expiry = _require_aware_utc(resolved_expiry, field_name="expires_at")
+    if resolved_expiry <= created:
+        raise ValueError("expires_at must be later than created_at")
+    metadata: dict[str, Any] = {
+        "schema_version": RELIABILITY_CURVE_SCHEMA_VERSION,
+        "source": "movielens",
+        "point_count": len(curve.x),
+    }
+    return store.publish(
+        kind=RELIABILITY_CURVE_ARTIFACT_KIND,
+        version=resolved_version,
+        files={RELIABILITY_CURVE_FILENAME: encode_reliability_curve(curve)},
+        metadata=metadata,
+        media_types={RELIABILITY_CURVE_FILENAME: "application/json"},
+        created_at=created,
+        expires_at=resolved_expiry,
+    )
+
+
+def build_reliability_curve_artifact(
+    store: ArtifactStore,
+    pairs: Sequence[tuple[float, float]],
+    *,
+    version: str | None = None,
+    created_at: datetime | None = None,
+    expires_at: datetime | None = None,
+) -> ArtifactManifest:
+    curve = ReliabilityCurve.from_pairs(pairs)
+    return publish_reliability_curve(
+        store,
+        curve,
+        version=version,
+        created_at=created_at,
+        expires_at=expires_at,
+    )
+
+
+def load_reliability_curve(
+    store: ArtifactStore,
+    *,
+    version: str | None = None,
+    now: datetime | None = None,
+) -> LoadedReliabilityCurve:
+    current = (
+        datetime.now(UTC)
+        if now is None
+        else _require_aware_utc(now, field_name="now")
+    )
+    if version is None:
+        manifest = store.resolve(RELIABILITY_CURVE_ARTIFACT_KIND, now=current)
+    else:
+        manifest = store.get_manifest(RELIABILITY_CURVE_ARTIFACT_KIND, version)
+        if manifest.is_expired(current):
+            raise ArtifactExpiredError(
+                f"artifact {RELIABILITY_CURVE_ARTIFACT_KIND!r} version {version!r} is expired"
+            )
+
+    metadata = manifest.metadata
+    if metadata.get("schema_version") != RELIABILITY_CURVE_SCHEMA_VERSION:
+        raise ArtifactIntegrityError("reliability curve manifest has an unexpected schema_version")
+    if metadata.get("source") != "movielens":
+        raise ArtifactIntegrityError("reliability curve manifest must have source 'movielens'")
+    point_count = metadata.get("point_count")
+    if isinstance(point_count, bool) or not isinstance(point_count, int) or point_count < 1:
+        raise ArtifactIntegrityError("reliability curve manifest has an invalid point_count")
+    if manifest.expires_at is None:
+        raise ArtifactIntegrityError("reliability curve artifact must have an expiry timestamp")
+    if manifest.expires_at - manifest.created_at > timedelta(
+        days=MAX_RELIABILITY_CURVE_DAYS
+    ):
+        raise ArtifactIntegrityError(
+            "reliability curve artifact expiry exceeds the cache limit"
+        )
+
+    actual_files = {entry.path for entry in manifest.files}
+    if actual_files != {RELIABILITY_CURVE_FILENAME}:
+        raise ArtifactIntegrityError(
+            "reliability curve artifact must contain exactly "
+            f"{RELIABILITY_CURVE_FILENAME}"
+        )
+    curve = _parse_curve_payload(
+        store.read_bytes(
+            RELIABILITY_CURVE_ARTIFACT_KIND,
+            manifest.version,
+            RELIABILITY_CURVE_FILENAME,
+        )
+    )
+    if len(curve.x) != point_count:
+        raise ArtifactIntegrityError(
+            "reliability curve manifest point_count does not match the payload"
+        )
+    return LoadedReliabilityCurve(manifest=manifest, curve=curve)
 
 
 @dataclass(frozen=True)

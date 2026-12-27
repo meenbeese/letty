@@ -16,7 +16,7 @@ from letty.import_service import (
     match_pending_films,
     store_upload,
 )
-from letty.modeling.calibration import ReliabilityCurve
+from letty.modeling.calibration import ReliabilityCurve, load_reliability_curve
 from letty.modeling.content import IneligibleUserError
 from letty.models import SessionRecord
 from letty.recommendations import (
@@ -118,6 +118,16 @@ def _load_worker_catalogue(settings: Settings) -> LoadedCatalogue:
         ) from exc
 
 
+def _load_worker_reliability_curve(settings: Settings) -> ReliabilityCurve:
+    try:
+        store = FileSystemArtifactStore(settings.artifact_dir)
+        return load_reliability_curve(store).curve
+    except ArtifactError as exc:
+        raise RecommendationsUnavailableError(
+            f"global reliability curve is unavailable: {exc}"
+        ) from exc
+
+
 def recommend_session_job(
     session_id: str,
     *,
@@ -154,15 +164,14 @@ def recommend_session_job(
                 catalogue if catalogue is not None else _load_worker_catalogue(resolved_settings)
             )
             if reliability_curve is None:
-                raise RecommendationsUnavailableError(
-                    "global reliability curve is unavailable; refusing to display "
-                    "uncalibrated percentages"
-                )
+                resolved_reliability_curve = _load_worker_reliability_curve(resolved_settings)
+            else:
+                resolved_reliability_curve = reliability_curve
             run = build_and_persist_content_recommendations(
                 db,
                 session,
                 catalogue=resolved_catalogue,
-                reliability_curve=reliability_curve,
+                reliability_curve=resolved_reliability_curve,
             )
             return run.id
         except (RecommendationsUnavailableError, IneligibleUserError) as exc:

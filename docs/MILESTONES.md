@@ -65,7 +65,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] Isotonic calibrator on nested OOF scores, shrunk toward a supplied global reliability curve (content-only path)
 - [ ] 200-resample bootstrap confidence interval
 - [x] Refuse to show a percentage when user or global calibration data is insufficient (serving layer)
-- [ ] Reliability curve import pipeline and artifact versioning; wire `ReliabilityCurve` loading to an artifact
+- [x] Reliability curve import pipeline and artifact versioning; wire `ReliabilityCurve` loading to an artifact
 
 **Exit check:** Outputs pass calibration sanity tests; Brier/ECE reported on holdout evaluation.
 

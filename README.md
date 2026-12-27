@@ -2,7 +2,7 @@
 
 Upload a Letterboxd export, predict how likely you are to rate each unseen film **≥3.5★**, and get ranked recommendations with a calibrated confidence percentage.
 
-> **Status:** early implementation. The anonymous session API, Letterboxd-row import, strict TMDB matching, TMDB catalogue artifact, MovieLens SVD++ item-factor artifact, candidate pool generation, film feature vectorizer, nested-CV content model, isotonic calibration core, persisted content-only recommendation runs, and recommendation/feedback endpoints are implemented and tested. SVD++ fold-in, collaborative scoring, stacker, bootstrap intervals, the reliability-curve artifact, and the Next.js app are next.
+> **Status:** early implementation. The anonymous session API, Letterboxd-row import, strict TMDB matching, TMDB catalogue artifact, reliability-curve artifact, MovieLens SVD++ item-factor artifact, candidate pool generation, film feature vectorizer, nested-CV content model, isotonic calibration core, persisted content-only recommendation runs, and recommendation/feedback endpoints are implemented and tested. SVD++ fold-in, collaborative scoring, stacker, bootstrap intervals, and the Next.js app are next.
 
 ## Documentation
 
@@ -19,16 +19,16 @@ Upload a Letterboxd export, predict how likely you are to rate each unseen film 
 | Strict TMDB title + year (±1) / original-title matching | Implemented |
 | Review queue + manual corrections (`GET/POST /sessions/{id}/matches`) | Implemented |
 | Inline matching and Redis/RQ enqueue path | Implemented; live Redis integration test pending |
-| Inline or Redis/RQ recommendation scoring jobs (retry-aware, idempotent) | Implemented (curve artifact pending; worker refuses without it) |
+| Inline or Redis/RQ recommendation scoring jobs (retry-aware, idempotent) | Implemented (loads the versioned reliability-curve artifact; refuses without it) |
 | Versioned artifact manifests + local filesystem store (immutable, checksummed, expiry-aware) | Implemented |
 | TMDB film catalogue artifact builder/loader (vote floor, feature matrix, neighbour edges) | Implemented |
 | MovieLens Latest loader + SVD++ 64-factor item-factor artifact (`letty.cf`) | Implemented (fold-in pending) |
 | Candidate pool generation (seen/watchlist exclusions, vote floor, ≥4★ neighbours/CF hook) | Implemented |
 | Film feature vectorizer (sparse, frequency-floored, versioned) | Implemented |
 | Per-user L2 logistic content model with nested 5-fold CV | Implemented |
-| Nested OOF scores + isotonic calibration shrunk to a reliability curve | Implemented (curve artifact pending) |
+| Nested OOF scores + isotonic calibration shrunk to a reliability curve | Implemented (versioned 180-day artifact) |
 | Content-only recommendations (calibrated scoring, diversity caps, evidence, top-20 runs) | Implemented |
-| Recommendation serving (`GET /sessions/{id}/recommendations`) + feedback (`POST /sessions/{id}/feedback`) | Implemented (curve artifact pending; serving refuses without it) |
+| Recommendation serving (`GET /sessions/{id}/recommendations`) + feedback (`POST /sessions/{id}/feedback`) | Implemented (serves only after loading the curve artifact) |
 | Optional recommendation filters, bootstrap intervals | Not yet |
 | CF fold-in and stacker | Not yet |
 | Next.js frontend (ZIP parsing in browser) | Not yet |
@@ -281,7 +281,7 @@ run = build_and_persist_content_recommendations(
     db,
     session,
     catalogue=catalogue,
-    reliability_curve=ReliabilityCurve.identity(),  # tests only; production curve pending
+    reliability_curve=ReliabilityCurve.identity(),  # test fixture; production loads an artifact
     diversity=DiversityConfig(max_per_genre=3, max_per_collection=1, max_per_director=2),
 )
 ```
@@ -293,11 +293,11 @@ run = build_and_persist_content_recommendations(
 
 ## Implementation notes and known limits
 
-- **Artifacts** have a local filesystem adapter only; the TMDB catalogue builder/loader, MovieLens SVD++ item-factor builder/loader, and catalogue-based candidate pool generator are implemented, while object storage and the reliability-curve builder are not built yet.
+- **Artifacts** have a local filesystem adapter only; the TMDB catalogue, reliability-curve, and MovieLens SVD++ item-factor builder/loader paths are implemented, while object storage is not built yet.
 - **Candidate pools** include catalogue films meeting the vote floor plus ≥4★ neighbour/CF sources. Content-only scoring, ranking, diversity caps, evidence, top-20 persistence, API serving, and inline/RQ scoring jobs are implemented; filters and CF/stacker paths are not wired yet.
 - **TMDB matching** uses search results only; runtime/director disambiguation and manual free-search (for unmatched rows with no candidates) are not built yet.
 - **Eligibility:** the content model needs ≥20 usable ratings, both classes, and at least 5 positives and 5 negatives so the outer 5-fold CV is stratified. Inner folds adapt down from 5 when an outer-training fold has fewer minority rows.
-- **Calibration:** the isotonic calibrator blends the user curve with a supplied `ReliabilityCurve` by `n / (n + prior_strength)`. The API refuses with `503` rather than showing percentages when no global curve is configured; the MovieLens-derived curve artifact loader is still pending.
+- **Calibration:** the isotonic calibrator blends the user curve with a supplied `ReliabilityCurve` by `n / (n + prior_strength)`. The API and worker resolve the latest unexpired reliability-curve artifact and refuse with `503` rather than showing percentages when it is unavailable or invalid.
 - **Bootstrap intervals, SVD++ fold-in, and the stacker** are not implemented yet; the trained item factors are ready for fold-in. See [docs/MILESTONES.md](docs/MILESTONES.md).
 - **Frontend** does not exist yet; browsers must parse exports themselves when it lands.
 
