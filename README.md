@@ -2,7 +2,7 @@
 
 Upload a Letterboxd export, predict how likely you are to rate each unseen film **≥3.5★**, and (once the serving layer lands) get ranked recommendations with a calibrated confidence percentage.
 
-> **Status:** early implementation. The anonymous session API, Letterboxd-row import, strict TMDB matching, TMDB catalogue artifact, candidate pool generation, film feature vectorizer, nested-CV content model, and isotonic calibration core are implemented and tested. Ranking/serving, collaborative filtering, stacker, feedback, and the Next.js app are next.
+> **Status:** early implementation. The anonymous session API, Letterboxd-row import, strict TMDB matching, TMDB catalogue artifact, candidate pool generation, film feature vectorizer, nested-CV content model, isotonic calibration core, and persisted content-only recommendation runs are implemented and tested. Recommendation API serving, collaborative filtering, stacker, feedback, and the Next.js app are next.
 
 ## Documentation
 
@@ -25,7 +25,8 @@ Upload a Letterboxd export, predict how likely you are to rate each unseen film 
 | Film feature vectorizer (sparse, frequency-floored, versioned) | Implemented |
 | Per-user L2 logistic content model with nested 5-fold CV | Implemented |
 | Nested OOF scores + isotonic calibration shrunk to a reliability curve | Implemented (curve artifact pending) |
-| Ranking, diversity, recommendation serving | Not yet |
+| Content-only recommendations (calibrated scoring, diversity caps, evidence, top-20 runs) | Implemented |
+| Recommendation API serving, filters, bootstrap intervals | Not yet |
 | CF fold-in, stacker, bootstrap intervals | Not yet |
 | `GET /recommendations`, `POST /feedback` | Not yet |
 | Next.js frontend (ZIP parsing in browser) | Not yet |
@@ -132,6 +133,7 @@ curl -s "http://localhost:8000/sessions/$SESSION_ID"
 │   │   ├── artifacts/             # versioned manifests + filesystem artifact store
 │   │   ├── catalogue/             # TMDB film catalogue artifact builder + loader
 │   │   ├── candidates.py          # candidate pool generation from catalogue + edges
+│   │   ├── recommendations.py     # calibrated content scoring + persisted top-20 runs
 │   │   ├── features/              # film dataclass + sparse vectorizer
 │   │   └── modeling/              # nested-CV content model + calibration
 │   └── tests/
@@ -212,14 +214,39 @@ pool = generate_candidate_pool(
 - Accepts an optional `cf_top_items` mapping for future CF top items of the same ≥4★ seeds, recording CF evidence and source.
 - Candidates are sorted by TMDB ID and carry their catalogue row index and `FilmFeatures` when available for later scoring/ranking.
 
+### Content-only recommendations
+
+`letty.recommendations` builds and persists calibrated content-only recommendation runs:
+
+```python
+from letty.modeling.calibration import ReliabilityCurve
+from letty.recommendations import (
+    DiversityConfig,
+    build_and_persist_content_recommendations,
+)
+
+run = build_and_persist_content_recommendations(
+    db,
+    session,
+    catalogue=catalogue,
+    reliability_curve=ReliabilityCurve.identity(),  # tests only; production curve pending
+    diversity=DiversityConfig(max_per_genre=3, max_per_collection=1, max_per_director=2),
+)
+```
+
+- Trains the per-user content model on rated films present in the catalogue feature matrix (`y = 1` iff rating ≥ 3.5) and raises `IneligibleUserError` before persisting for users below the data threshold.
+- Scores unseen catalogue-backed candidates, ranks by calibrated probability with deterministic tie-breaks, and applies configurable diversity caps (default 3 per genre, 1 per collection, 2 per director).
+- Persists a new `RecommendationRun` with up to 20 `Recommendation` rows: calibrated `score`, rounded/capped `display_percent` (max 95%), feature and neighbour evidence, and film metadata. Confidence intervals stay `None` until bootstrap intervals land.
+- Rebuilds append new runs and keep earlier runs as history; the session becomes `ready` with the run's deterministic model version. Re-uploading clears recommendation history.
+
 ## Implementation notes and known limits
 
 - **Artifacts** have a local filesystem adapter only; the TMDB catalogue builder/loader and catalogue-based candidate pool generator are implemented, while object storage, the MovieLens SVD++ builder, and the reliability-curve builder are not built yet.
-- **Candidate pools** include catalogue films meeting the vote floor plus ≥4★ neighbour/CF sources; scoring, ranking, diversity caps, and persistence of recommendation runs are not wired yet.
+- **Candidate pools** include catalogue films meeting the vote floor plus ≥4★ neighbour/CF sources. Content-only scoring, ranking, diversity caps, evidence, and top-20 persistence are implemented; API serving, filters, and CF/stacker paths are not wired yet.
 - **TMDB matching** uses search results only; runtime/director disambiguation and manual free-search (for unmatched rows with no candidates) are not built yet.
 - **Eligibility:** the content model needs ≥20 usable ratings, both classes, and at least 5 positives and 5 negatives so the outer 5-fold CV is stratified. Inner folds adapt down from 5 when an outer-training fold has fewer minority rows.
 - **Calibration:** the isotonic calibrator blends the user curve with a supplied `ReliabilityCurve` by `n / (n + prior_strength)`. The MovieLens-derived curve artifact and the serving-side refusal to show uncalibrated percentages are not wired yet.
-- **Bootstrap intervals, SVD++ fold-in, stacker, and diversity caps** are not implemented yet. See [docs/MILESTONES.md](docs/MILESTONES.md).
+- **Bootstrap intervals, SVD++ fold-in, and the stacker** are not implemented yet. See [docs/MILESTONES.md](docs/MILESTONES.md).
 - **Frontend** does not exist yet; browsers must parse exports themselves when it lands.
 
 ## Data and attribution

@@ -12,7 +12,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] CI workflow running backend lint, mypy, and tests
 - [ ] Extend CI with frontend typecheck/build once the Next.js app exists
 
-**Exit check:** `uv run pytest` passes; docs describe how to run the stack. (Backend passes: 154 tests; CI workflow added.)
+**Exit check:** `uv run pytest` passes; docs describe how to run the stack. (Backend passes: 164 tests; CI workflow added.)
 
 ## M1 — Session API, import, and TMDB matching
 **Outcome:** A parsed Letterboxd export can be uploaded, matched against TMDB, reviewed, and corrected without storing raw ZIP data.
@@ -73,9 +73,10 @@ Each milestone ends with a demonstrable result and automated checks where practi
 **Outcome:** A ready session serves a top-20 list with capped percentages, ranges, and evidence.
 
 - [x] Candidate pool (seen/watchlist excluded, vote floor, neighbours, CF top items of ≥4★ films)
-- [ ] Batch scoring, diversity caps (genre/franchise/director), optional filters
+- [x] Batch scoring and diversity caps (genre/franchise/director)
+- [ ] Optional recommendation filters
 - [ ] Evidence generation (strongest feature contributions, nearest rated films)
-- [ ] Top-20 persistence and recommendation history
+- [x] Top-20 persistence and recommendation history
 - [ ] Feedback endpoint (`seen` with optional rating; `not_interested` stored separately)
 - [ ] End-to-end fixture test with no external services
 - [ ] Background worker path (Redis queue) with idempotent job retries
