@@ -88,8 +88,8 @@ Each milestone ends with a demonstrable result and automated checks where practi
 **Outcome:** A user can go from ZIP upload to review and recommendations entirely in the browser.
 
 - [x] Client-side ZIP/CSV parsing with JSZip + PapaParse; only normalised rows sent
-- [ ] Upload progress and data-threshold messaging
-- [ ] Match review / manual picker
+- [x] Upload progress and data-threshold messaging
+- [x] Match review / manual picker
 - [ ] Recommendations grid with percentage, interval, evidence, TMDB attribution/logo
 - [ ] Feedback controls (`seen`, `not_interested`)
 - [ ] Accessibility and mobile layout pass

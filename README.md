@@ -51,6 +51,7 @@ Main backend areas:
 - Candidate vote floors, TMDB neighbour edges, diversity caps, evidence, top-20 persistence, and feedback.
 - Optional recommendation filters support genre, language, certification, year, and runtime constraints.
 - A Next.js foundation is implemented with browser-only JSZip/PapaParse normalization and normalized API upload.
+- The frontend can display upload progress, rating thresholds, matching status, and manual TMDB match review.
 - Per-run model cards persist artifact versions, training counts, CV selections, calibration weights, hybrid eligibility, and ranking parameters.
 - Recommendation evidence includes strongest feature contributions, nearest rated films, TMDB neighbour provenance, and CF provenance.
 - Inline and retry-aware RQ recommendation jobs.
