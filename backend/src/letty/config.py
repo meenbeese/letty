@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Runtime configuration. Every field can be set with a LETTY_* env var."""
+
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env"),
+        env_prefix="LETTY_",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    environment: str = "development"
+    database_url: str = "sqlite:///./letty.db"
+    queue_mode: Literal["inline", "rq"] = "inline"
+    redis_url: str = "redis://localhost:6379/0"
+
+    tmdb_bearer_token: str | None = None
+    tmdb_base_url: str = "https://api.themoviedb.org/3"
+    tmdb_cache_days: int = 180
+
+    artifact_dir: Path = Path("./artifacts")
+    cors_origins: str = "http://localhost:3000"
+    max_upload_rows: int = 10_000
+
+    @field_validator("tmdb_bearer_token", mode="before")
+    @classmethod
+    def _empty_token_is_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
