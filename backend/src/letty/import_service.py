@@ -10,9 +10,11 @@ from letty.models import SessionRecord, UserFilm
 from letty.normalize import normalize_title
 from letty.schemas import (
     ConfirmMatchesIn,
+    IgnoreMatchIn,
     MatchCandidateOut,
     MatchCounts,
     MatchItemOut,
+    MatchSearchIn,
     UploadRatingsIn,
 )
 from letty.tmdb import TmdbClient
@@ -86,6 +88,8 @@ def compute_counts(session: SessionRecord) -> MatchCounts:
             counts.seen += 1
         if film.match_status == "matched" or film.match_status == "manual":
             counts.matched += 1
+        elif film.match_status == "ignored":
+            counts.ignored += 1
         elif film.match_status == "ambiguous":
             counts.ambiguous += 1
         elif film.match_status == "unmatched":
@@ -257,6 +261,60 @@ def _ordered_review_items(session: SessionRecord) -> list[MatchItemOut]:
 
 def review_items(session: SessionRecord) -> list[MatchItemOut]:
     return _ordered_review_items(session)
+
+
+def search_review_candidates(
+    db: Session,
+    session: SessionRecord,
+    payload: MatchSearchIn,
+    tmdb_client: TmdbClient,
+) -> MatchCounts:
+    film = next((item for item in session.films if item.id == payload.film_id), None)
+    if film is None:
+        raise MatchCorrectionError(
+            f"film {payload.film_id} does not belong to this session"
+        )
+    if film.match_status not in REVIEW_STATUSES:
+        raise MatchCorrectionError(
+            f"film {payload.film_id} is not awaiting review "
+            f"(status: {film.match_status})"
+        )
+
+    candidates = tmdb_client.search_movies(payload.query, film.year)
+    film.match_candidates = [candidate.to_dict() for candidate in candidates]
+    db.commit()
+    db.refresh(session)
+    return compute_counts(session)
+
+
+def ignore_review_film(
+    db: Session,
+    session: SessionRecord,
+    payload: IgnoreMatchIn,
+) -> MatchCounts:
+    film = next((item for item in session.films if item.id == payload.film_id), None)
+    if film is None:
+        raise MatchCorrectionError(
+            f"film {payload.film_id} does not belong to this session"
+        )
+    if film.match_status not in REVIEW_STATUSES:
+        raise MatchCorrectionError(
+            f"film {payload.film_id} is not awaiting review "
+            f"(status: {film.match_status})"
+        )
+
+    film.match_status = "ignored"
+    film.match_candidates = []
+    film.match_metadata = {}
+    finalize_matching_status(session)
+    session.error = None
+    session.metadata_json = {
+        **session.metadata_json,
+        "matching": compute_counts(session).model_dump(),
+    }
+    db.commit()
+    db.refresh(session)
+    return compute_counts(session)
 
 
 def confirm_matches(

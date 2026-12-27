@@ -79,6 +79,7 @@ class MatchCounts(BaseModel):
     rated: int = 0
     seen: int = 0
     matched: int = 0
+    ignored: int = 0
     ambiguous: int = 0
     unmatched: int = 0
     pending: int = 0
@@ -120,6 +121,23 @@ class MatchesResponse(BaseModel):
 class MatchCorrectionIn(StrictModel):
     film_id: int = Field(gt=0)
     tmdb_id: int = Field(gt=0)
+
+
+class MatchSearchIn(StrictModel):
+    film_id: int = Field(gt=0)
+    query: str = Field(min_length=1, max_length=300)
+
+    @field_validator("query")
+    @classmethod
+    def _strip_query(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("query must not be blank")
+        return value
+
+
+class IgnoreMatchIn(StrictModel):
+    film_id: int = Field(gt=0)
 
 
 class ConfirmMatchesIn(StrictModel):

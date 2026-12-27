@@ -118,6 +118,27 @@ export function getMatches(sessionId: string): Promise<MatchesResponse> {
   return requestJson<MatchesResponse>(`/sessions/${sessionId}/matches`);
 }
 
+export function searchMatchCandidates(
+  sessionId: string,
+  filmId: number,
+  query: string,
+): Promise<MatchesResponse> {
+  return requestJson<MatchesResponse>(`/sessions/${sessionId}/matches/search`, {
+    method: "POST",
+    body: JSON.stringify({ film_id: filmId, query }),
+  });
+}
+
+export function ignoreMatch(
+  sessionId: string,
+  filmId: number,
+): Promise<MatchesResponse> {
+  return requestJson<MatchesResponse>(`/sessions/${sessionId}/matches/ignore`, {
+    method: "POST",
+    body: JSON.stringify({ film_id: filmId }),
+  });
+}
+
 export function confirmMatches(
   sessionId: string,
   corrections: Array<{ film_id: number; tmdb_id: number }>,

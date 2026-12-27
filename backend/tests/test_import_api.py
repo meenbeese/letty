@@ -60,6 +60,7 @@ def test_upload_merges_rows_and_routes_ambiguous_and_unmatched_to_review(
         "rated": 4,
         "seen": 5,
         "matched": 4,
+        "ignored": 0,
         "ambiguous": 1,
         "unmatched": 1,
         "pending": 0,
@@ -142,6 +143,60 @@ def test_unmatched_film_with_no_candidates_cannot_be_guessed(client: TestClient)
     assert len(items) == 1
     assert items[0]["status"] == "unmatched"
     assert items[0]["candidates"] == []
+
+
+def test_unmatched_film_can_search_and_confirm_new_tmdb_candidates(
+    client: TestClient, tmdb: Any
+) -> None:
+    session_id = _new_session(client)
+    upload = _upload(
+        client,
+        session_id,
+        {"ratings": [{"title": "Letterboxd title", "year": 2020, "rating": 4.0}]},
+    )
+    assert upload.status_code == 200
+    item = client.get(f"/sessions/{session_id}/matches").json()["items"][0]
+    assert item["candidates"] == []
+
+    tmdb.catalog["alternate title"] = [
+        TmdbCandidate(tmdb_id=1234, title="TMDB movie title", year=2020)
+    ]
+    searched = client.post(
+        f"/sessions/{session_id}/matches/search",
+        json={"film_id": item["film_id"], "query": "alternate title"},
+    )
+    assert searched.status_code == 200, searched.text
+    searched_item = searched.json()["items"][0]
+    assert [candidate["tmdb_id"] for candidate in searched_item["candidates"]] == [1234]
+
+    confirmed = client.post(
+        f"/sessions/{session_id}/matches",
+        json={"corrections": [{"film_id": item["film_id"], "tmdb_id": 1234}]},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["session"]["status"] == "matched"
+
+
+def test_unmatched_film_can_be_excluded_from_session(client: TestClient) -> None:
+    session_id = _new_session(client)
+    upload = _upload(
+        client,
+        session_id,
+        {"ratings": [{"title": "TV series", "year": 2020, "rating": 4.0}]},
+    )
+    assert upload.status_code == 200
+    item = client.get(f"/sessions/{session_id}/matches").json()["items"][0]
+
+    ignored = client.post(
+        f"/sessions/{session_id}/matches/ignore",
+        json={"film_id": item["film_id"]},
+    )
+    assert ignored.status_code == 200, ignored.text
+    body = ignored.json()
+    assert body["session"]["status"] == "matched"
+    assert body["counts"]["ignored"] == 1
+    assert body["counts"]["needs_review"] == 0
+    assert body["items"] == []
 
 
 def test_rows_resolving_to_same_tmdb_id_are_merged(

@@ -15,7 +15,9 @@ from letty.import_service import (
     compute_counts,
     confirm_matches,
     get_session,
+    ignore_review_film,
     review_items,
+    search_review_candidates,
 )
 from letty.jobs import start_recommendation_scoring, upload_and_match
 from letty.modeling.calibration import ReliabilityCurve, load_reliability_curve
@@ -30,7 +32,9 @@ from letty.schemas import (
     ConfirmMatchesIn,
     FeedbackIn,
     FeedbackOut,
+    IgnoreMatchIn,
     MatchesResponse,
+    MatchSearchIn,
     ReasonOut,
     RecommendationOut,
     RecommendationsResponse,
@@ -38,7 +42,7 @@ from letty.schemas import (
     UploadRatingsIn,
     UploadResponse,
 )
-from letty.tmdb import TmdbClient
+from letty.tmdb import TmdbClient, TmdbNotConfiguredError
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
@@ -164,6 +168,43 @@ def list_matches(session_id: str, db: Session = Depends(get_db)) -> MatchesRespo
     return MatchesResponse(
         session=SessionOut.model_validate(session),
         counts=compute_counts(session),
+        items=review_items(session),
+    )
+
+
+@router.post("/{session_id}/matches/search", response_model=MatchesResponse)
+def search_session_matches(
+    session_id: str,
+    payload: MatchSearchIn,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> MatchesResponse:
+    session = get_session(db, session_id)
+    tmdb_client = _tmdb_client(request)
+    if tmdb_client is None:
+        raise TmdbNotConfiguredError(
+            "TMDB is not configured. Set LETTY_TMDB_API_KEY or "
+            "LETTY_TMDB_BEARER_TOKEN on the API."
+        )
+    counts = search_review_candidates(db, session, payload, tmdb_client)
+    return MatchesResponse(
+        session=SessionOut.model_validate(session),
+        counts=counts,
+        items=review_items(session),
+    )
+
+
+@router.post("/{session_id}/matches/ignore", response_model=MatchesResponse)
+def ignore_session_match(
+    session_id: str,
+    payload: IgnoreMatchIn,
+    db: Session = Depends(get_db),
+) -> MatchesResponse:
+    session = get_session(db, session_id)
+    counts = ignore_review_film(db, session, payload)
+    return MatchesResponse(
+        session=SessionOut.model_validate(session),
+        counts=counts,
         items=review_items(session),
     )
 

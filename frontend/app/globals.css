@@ -213,8 +213,71 @@ progress {
   padding: 8px;
 }
 
+.candidate-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 8px;
+}
+
+.candidate-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.candidate-meta {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.candidate-tmdb-link {
+  align-self: center;
+  padding: 8px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.candidate-overview {
+  grid-column: 1 / -1;
+  margin: 0 8px 8px 34px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
 .candidate:hover {
   background: var(--background);
+}
+
+.no-candidates {
+  display: grid;
+  gap: 8px;
+}
+
+.no-candidates p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.match-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.match-search input {
+  min-width: 0;
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.no-candidates .secondary-action {
+  justify-self: start;
+  background: #eef2ef;
+  color: var(--ink);
+  border: 1px solid var(--line);
 }
 
 .recommendations {
