@@ -1,8 +1,12 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from typing import Literal, cast
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
+from letty.artifacts import ArtifactError
+from letty.catalogue import LoadedCatalogue, load_catalogue_artifact
 from letty.config import Settings
 from letty.db import get_db
 from letty.import_service import (
@@ -12,10 +16,22 @@ from letty.import_service import (
     review_items,
 )
 from letty.jobs import upload_and_match
-from letty.models import SessionRecord
+from letty.modeling.calibration import ReliabilityCurve
+from letty.models import RecommendationRun, SessionRecord
+from letty.recommendations import (
+    RecommendationsUnavailableError,
+    apply_recommendation_feedback,
+    build_and_persist_content_recommendations,
+    latest_recommendation_run,
+)
 from letty.schemas import (
     ConfirmMatchesIn,
+    FeedbackIn,
+    FeedbackOut,
     MatchesResponse,
+    ReasonOut,
+    RecommendationOut,
+    RecommendationsResponse,
     SessionOut,
     UploadRatingsIn,
     UploadResponse,
@@ -33,6 +49,59 @@ def _settings(request: Request) -> Settings:
 def _tmdb_client(request: Request) -> TmdbClient | None:
     client: TmdbClient | None = request.app.state.tmdb_client
     return client
+
+
+def _catalogue(request: Request) -> LoadedCatalogue:
+    injected: LoadedCatalogue | None = request.app.state.catalogue
+    if injected is not None:
+        return injected
+    try:
+        return load_catalogue_artifact(request.app.state.artifact_store)
+    except ArtifactError as exc:
+        raise RecommendationsUnavailableError(
+            f"TMDB catalogue artifact is unavailable: {exc}"
+        ) from exc
+
+
+def _reliability_curve(request: Request) -> ReliabilityCurve:
+    curve: ReliabilityCurve | None = request.app.state.reliability_curve
+    if curve is None:
+        raise RecommendationsUnavailableError(
+            "global reliability curve is unavailable; refusing to display uncalibrated "
+            "percentages"
+        )
+    return curve
+
+
+def _recommendations_response(
+    session: SessionRecord, run: RecommendationRun
+) -> RecommendationsResponse:
+    items = [
+        RecommendationOut(
+            tmdb_id=item.tmdb_id,
+            position=item.position,
+            title=item.title,
+            year=item.year,
+            score=item.score,
+            confidence_low=item.ci_low,
+            confidence_high=item.ci_high,
+            display_percent=item.display_percent,
+            reasons=[ReasonOut.model_validate(reason) for reason in item.reasons],
+            feedback=cast(Literal["seen", "not_interested"] | None, item.feedback),
+            feedback_rating=item.feedback_rating,
+            film_metadata=dict(item.film_metadata or {}),
+        )
+        for item in sorted(run.recommendations, key=lambda row: row.position)
+    ]
+    return RecommendationsResponse(
+        session_id=session.id,
+        status=session.status,
+        run_id=run.id,
+        model_version=run.model_version,
+        generated_at=run.created_at,
+        calibration_note=None,
+        items=items,
+    )
 
 
 @router.post("", response_model=SessionOut, status_code=status.HTTP_201_CREATED)
@@ -90,4 +159,56 @@ def confirm_session_matches(
         session=SessionOut.model_validate(session),
         counts=counts,
         items=review_items(session),
+    )
+
+
+@router.get("/{session_id}/recommendations", response_model=RecommendationsResponse)
+def get_recommendations(
+    session_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> RecommendationsResponse:
+    session = get_session(db, session_id)
+    run = latest_recommendation_run(db, session)
+    if run is None:
+        if session.status == "needs_review":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="resolve ambiguous or unmatched films before requesting recommendations",
+            )
+        if session.status not in {"matched", "ready"}:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "session is not ready for recommendations "
+                    f"(status: {session.status})"
+                ),
+            )
+        run = build_and_persist_content_recommendations(
+            db,
+            session,
+            catalogue=_catalogue(request),
+            reliability_curve=_reliability_curve(request),
+        )
+    return _recommendations_response(session, run)
+
+
+@router.post("/{session_id}/feedback", response_model=FeedbackOut)
+def submit_feedback(
+    session_id: str,
+    payload: FeedbackIn,
+    db: Session = Depends(get_db),
+) -> FeedbackOut:
+    session = get_session(db, session_id)
+    recommendation = apply_recommendation_feedback(
+        db,
+        session,
+        tmdb_id=payload.tmdb_id,
+        action=payload.action,
+        rating=payload.rating,
+    )
+    return FeedbackOut(
+        tmdb_id=recommendation.tmdb_id,
+        action=payload.action,
+        rating=recommendation.feedback_rating,
     )

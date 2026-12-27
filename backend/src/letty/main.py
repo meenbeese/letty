@@ -8,6 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from letty.api import router
+from letty.artifacts import FileSystemArtifactStore
+from letty.catalogue import LoadedCatalogue
 from letty.config import Settings, get_settings
 from letty.db import build_engine, build_session_factory
 from letty.import_service import (
@@ -16,7 +18,13 @@ from letty.import_service import (
     UploadLimitError,
 )
 from letty.jobs import QueueUnavailableError
+from letty.modeling.calibration import ReliabilityCurve
+from letty.modeling.content import IneligibleUserError
 from letty.models import Base
+from letty.recommendations import (
+    RecommendationNotFoundError,
+    RecommendationsUnavailableError,
+)
 from letty.schemas import HealthOut
 from letty.tmdb import (
     TmdbClient,
@@ -32,8 +40,10 @@ def create_app(
     settings: Settings | None = None,
     *,
     tmdb_client: object = _UNSET,
+    catalogue: LoadedCatalogue | None = None,
+    reliability_curve: ReliabilityCurve | None = None,
 ) -> FastAPI:
-    """Build the API app. Tests inject a fake TMDB client and a SQLite URL."""
+    """Build the API app. Tests inject TMDB, catalogue, and calibration dependencies."""
     resolved_settings = settings or get_settings()
     engine = build_engine(resolved_settings.database_url)
     session_factory = build_session_factory(engine)
@@ -43,6 +53,8 @@ def create_app(
         resolved_client: TmdbClient | None = build_tmdb_client(resolved_settings)
     else:
         resolved_client = tmdb_client  # type: ignore[assignment]
+
+    artifact_store = FileSystemArtifactStore(resolved_settings.artifact_dir)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -62,6 +74,9 @@ def create_app(
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.tmdb_client = resolved_client
+    app.state.artifact_store = artifact_store
+    app.state.catalogue = catalogue
+    app.state.reliability_curve = reliability_curve
 
     if resolved_settings.cors_origin_list:
         app.add_middleware(
@@ -97,6 +112,27 @@ def create_app(
     @app.exception_handler(QueueUnavailableError)
     async def _queue_unavailable(_request: Request, exc: QueueUnavailableError) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+    @app.exception_handler(RecommendationNotFoundError)
+    async def _recommendation_not_found(
+        _request: Request, exc: RecommendationNotFoundError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+    @app.exception_handler(RecommendationsUnavailableError)
+    async def _recommendations_unavailable(
+        _request: Request, exc: RecommendationsUnavailableError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+    @app.exception_handler(IneligibleUserError)
+    async def _ineligible_user(
+        _request: Request, exc: IneligibleUserError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": str(exc), "reason": exc.reason},
+        )
 
     app.include_router(router)
 

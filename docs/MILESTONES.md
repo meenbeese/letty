@@ -12,7 +12,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] CI workflow running backend lint, mypy, and tests
 - [ ] Extend CI with frontend typecheck/build once the Next.js app exists
 
-**Exit check:** `uv run pytest` passes; docs describe how to run the stack. (Backend passes: 164 tests; CI workflow added.)
+**Exit check:** `uv run pytest` passes; docs describe how to run the stack. (Backend passes: 173 tests; CI workflow added.)
 
 ## M1 — Session API, import, and TMDB matching
 **Outcome:** A parsed Letterboxd export can be uploaded, matched against TMDB, reviewed, and corrected without storing raw ZIP data.
@@ -64,7 +64,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [ ] Inner/outer nested CV wired for all stacker inputs
 - [x] Isotonic calibrator on nested OOF scores, shrunk toward a supplied global reliability curve (content-only path)
 - [ ] 200-resample bootstrap confidence interval
-- [ ] Refuse to show a percentage when user or global calibration data is insufficient (serving layer)
+- [x] Refuse to show a percentage when user or global calibration data is insufficient (serving layer)
 - [ ] Reliability curve import pipeline and artifact versioning; wire `ReliabilityCurve` loading to an artifact
 
 **Exit check:** Outputs pass calibration sanity tests; Brier/ECE reported on holdout evaluation.
@@ -77,11 +77,12 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [ ] Optional recommendation filters
 - [ ] Evidence generation (strongest feature contributions, nearest rated films)
 - [x] Top-20 persistence and recommendation history
-- [ ] Feedback endpoint (`seen` with optional rating; `not_interested` stored separately)
-- [ ] End-to-end fixture test with no external services
+- [x] Recommendation serving endpoint (`GET /sessions/{id}/recommendations`)
+- [x] Feedback endpoint (`seen` with optional rating; `not_interested` stored separately)
+- [x] End-to-end fixture test with no external services
 - [ ] Background worker path (Redis queue) with idempotent job retries
 
-**Exit check:** Fixture user receives 20 ranked, diversified recommendations in under a second in tests; feedback does not become a rating.
+**Exit check:** Fixture user receives 20 ranked, diversified recommendations in under a second in tests; feedback does not become a rating. (Covered for content-only serving by `test_recommendations_api.py`; background worker path pending.)
 
 ## M6 — Next.js frontend
 **Outcome:** A user can go from ZIP upload to review and recommendations entirely in the browser.

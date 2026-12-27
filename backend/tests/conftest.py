@@ -78,6 +78,8 @@ def make_client(tmdb: FakeTmdbClient) -> Iterator[Any]:
     def _make(
         *,
         client: FakeTmdbClient | None = tmdb,
+        catalogue: Any = None,
+        reliability_curve: Any = None,
         queue_mode: str = "inline",
         **setting_overrides: Any,
     ) -> TestClient:
@@ -90,7 +92,12 @@ def make_client(tmdb: FakeTmdbClient) -> Iterator[Any]:
             cors_origins="",
             **setting_overrides,
         )
-        app = create_app(settings, tmdb_client=client)
+        app = create_app(
+            settings,
+            tmdb_client=client,
+            catalogue=catalogue,
+            reliability_curve=reliability_curve,
+        )
         test_client = TestClient(app)
         test_client.__enter__()
         clients.append(test_client)

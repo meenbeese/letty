@@ -1,8 +1,8 @@
 # Letty
 
-Upload a Letterboxd export, predict how likely you are to rate each unseen film **≥3.5★**, and (once the serving layer lands) get ranked recommendations with a calibrated confidence percentage.
+Upload a Letterboxd export, predict how likely you are to rate each unseen film **≥3.5★**, and get ranked recommendations with a calibrated confidence percentage.
 
-> **Status:** early implementation. The anonymous session API, Letterboxd-row import, strict TMDB matching, TMDB catalogue artifact, candidate pool generation, film feature vectorizer, nested-CV content model, isotonic calibration core, and persisted content-only recommendation runs are implemented and tested. Recommendation API serving, collaborative filtering, stacker, feedback, and the Next.js app are next.
+> **Status:** early implementation. The anonymous session API, Letterboxd-row import, strict TMDB matching, TMDB catalogue artifact, candidate pool generation, film feature vectorizer, nested-CV content model, isotonic calibration core, persisted content-only recommendation runs, and recommendation/feedback endpoints are implemented and tested. Collaborative filtering, stacker, bootstrap intervals, the reliability-curve artifact, and the Next.js app are next.
 
 ## Documentation
 
@@ -26,9 +26,9 @@ Upload a Letterboxd export, predict how likely you are to rate each unseen film 
 | Per-user L2 logistic content model with nested 5-fold CV | Implemented |
 | Nested OOF scores + isotonic calibration shrunk to a reliability curve | Implemented (curve artifact pending) |
 | Content-only recommendations (calibrated scoring, diversity caps, evidence, top-20 runs) | Implemented |
-| Recommendation API serving, filters, bootstrap intervals | Not yet |
-| CF fold-in, stacker, bootstrap intervals | Not yet |
-| `GET /recommendations`, `POST /feedback` | Not yet |
+| Recommendation serving (`GET /sessions/{id}/recommendations`) + feedback (`POST /sessions/{id}/feedback`) | Implemented (curve artifact pending; serving refuses without it) |
+| Optional recommendation filters, bootstrap intervals | Not yet |
+| CF fold-in and stacker | Not yet |
 | Next.js frontend (ZIP parsing in browser) | Not yet |
 
 ## Quick start (backend)
@@ -98,6 +98,14 @@ curl -s -X POST "http://localhost:8000/sessions/$SESSION_ID/matches" \
 
 # 5. Poll session status (useful in RQ mode)
 curl -s "http://localhost:8000/sessions/$SESSION_ID"
+
+# 6. Build (if needed) and serve the latest top-20 recommendations
+curl -s "http://localhost:8000/sessions/$SESSION_ID/recommendations"
+
+# 7. Record feedback against the latest run (never stored as a user rating)
+curl -s -X POST "http://localhost:8000/sessions/$SESSION_ID/feedback" \
+  -H 'Content-Type: application/json' \
+  -d '{"tmdb_id": 27205, "action": "seen", "rating": 4.5}'
 ```
 
 ### Request semantics
@@ -108,10 +116,12 @@ curl -s "http://localhost:8000/sessions/$SESSION_ID"
 - Extra fields (for example `letterboxd_uri` or dates) are rejected with `422`. Re-uploading to a session replaces its film set and clears old recommendations.
 - A match is automatic only when normalized title or original title is equal **and** exactly one candidate has a year within ±1. Everything else requires manual confirmation. Candidate IDs not present in the stored review snapshot are rejected.
 - A manual correction sets the row to `manual`; if two rows resolve to the same TMDB ID they are merged into one user-film record.
+- `GET /sessions/{id}/recommendations` serves the latest persisted run. If none exists and matching is complete, it builds and persists one on demand; otherwise it returns `409` (matching incomplete/review pending), `422` (ineligible history), or `503` (catalogue or global reliability curve unavailable). Errors never include percentages.
+- `POST /sessions/{id}/feedback` updates `seen` (with optional half-star rating) or `not_interested` on one item in the latest run. Feedback is stored separately from `UserFilm`, so it never changes the user's ratings; `not_interested` with a rating is rejected.
 
 ### Session statuses
 
-`created → queued/matching → needs_review → matched → (later: scoring → ready)`. Any job failure sets `failed` with a readable `error`.
+`created → queued/matching → needs_review → matched → scoring → ready`. Any job failure sets `failed` with a readable `error`. The current recommendations endpoint builds synchronously from `matched` to `ready`.
 
 ## Project layout
 
@@ -242,10 +252,10 @@ run = build_and_persist_content_recommendations(
 ## Implementation notes and known limits
 
 - **Artifacts** have a local filesystem adapter only; the TMDB catalogue builder/loader and catalogue-based candidate pool generator are implemented, while object storage, the MovieLens SVD++ builder, and the reliability-curve builder are not built yet.
-- **Candidate pools** include catalogue films meeting the vote floor plus ≥4★ neighbour/CF sources. Content-only scoring, ranking, diversity caps, evidence, and top-20 persistence are implemented; API serving, filters, and CF/stacker paths are not wired yet.
+- **Candidate pools** include catalogue films meeting the vote floor plus ≥4★ neighbour/CF sources. Content-only scoring, ranking, diversity caps, evidence, top-20 persistence, and API serving are implemented; filters, background scoring jobs, and CF/stacker paths are not wired yet.
 - **TMDB matching** uses search results only; runtime/director disambiguation and manual free-search (for unmatched rows with no candidates) are not built yet.
 - **Eligibility:** the content model needs ≥20 usable ratings, both classes, and at least 5 positives and 5 negatives so the outer 5-fold CV is stratified. Inner folds adapt down from 5 when an outer-training fold has fewer minority rows.
-- **Calibration:** the isotonic calibrator blends the user curve with a supplied `ReliabilityCurve` by `n / (n + prior_strength)`. The MovieLens-derived curve artifact and the serving-side refusal to show uncalibrated percentages are not wired yet.
+- **Calibration:** the isotonic calibrator blends the user curve with a supplied `ReliabilityCurve` by `n / (n + prior_strength)`. The API refuses with `503` rather than showing percentages when no global curve is configured; the MovieLens-derived curve artifact loader is still pending.
 - **Bootstrap intervals, SVD++ fold-in, and the stacker** are not implemented yet. See [docs/MILESTONES.md](docs/MILESTONES.md).
 - **Frontend** does not exist yet; browsers must parse exports themselves when it lands.
 

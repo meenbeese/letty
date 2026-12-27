@@ -14,10 +14,11 @@ import math
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from scipy import sparse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from letty.candidates import (
@@ -37,7 +38,7 @@ from letty.modeling.content import (
     strongest_contributions,
     train_calibrated_content_model,
 )
-from letty.models import Recommendation, RecommendationRun, SessionRecord
+from letty.models import Recommendation, RecommendationRun, SessionRecord, utcnow
 
 DEFAULT_TOP_N = 20
 DEFAULT_PRIOR_STRENGTH = 20.0
@@ -51,6 +52,16 @@ MAX_NEIGHBOUR_REASONS = 3
 DEFAULT_MAX_PER_GENRE = 3
 DEFAULT_MAX_PER_COLLECTION = 1
 DEFAULT_MAX_PER_DIRECTOR = 2
+
+FeedbackAction = Literal["seen", "not_interested"]
+
+
+class RecommendationNotFoundError(LookupError):
+    """Raised when a session has no recommendation or the requested film is absent."""
+
+
+class RecommendationsUnavailableError(RuntimeError):
+    """Raised when required recommendation artifacts or calibration data are unavailable."""
 
 
 def _is_valid_tmdb_id(value: object) -> bool:
@@ -525,3 +536,53 @@ def build_and_persist_content_recommendations(
         seed=seed,
     )
     return persist_content_recommendations(db, session, result)
+
+
+def latest_recommendation_run(
+    db: Session, session: SessionRecord
+) -> RecommendationRun | None:
+    """Return the session's current recommendation run, preferring its metadata pointer."""
+    summary = (session.metadata_json or {}).get("recommendation")
+    if isinstance(summary, dict):
+        run_id = summary.get("run_id")
+        if isinstance(run_id, str):
+            run = db.get(RecommendationRun, run_id)
+            if run is not None and run.session_id == session.id:
+                return run
+    return db.scalars(
+        select(RecommendationRun)
+        .where(RecommendationRun.session_id == session.id)
+        .order_by(RecommendationRun.created_at.desc(), RecommendationRun.id.desc())
+    ).first()
+
+
+def apply_recommendation_feedback(
+    db: Session,
+    session: SessionRecord,
+    *,
+    tmdb_id: int,
+    action: FeedbackAction,
+    rating: float | None = None,
+) -> Recommendation:
+    """Record feedback on one item in the latest run without touching user ratings."""
+    if action == "not_interested" and rating is not None:
+        raise ValueError("not_interested must not include a rating")
+    run = latest_recommendation_run(db, session)
+    if run is None:
+        raise RecommendationNotFoundError("no recommendations are available for this session")
+    recommendation = db.scalars(
+        select(Recommendation).where(
+            Recommendation.run_id == run.id,
+            Recommendation.tmdb_id == tmdb_id,
+        )
+    ).first()
+    if recommendation is None:
+        raise RecommendationNotFoundError(
+            f"recommendation {tmdb_id} is not in the latest run for this session"
+        )
+    recommendation.feedback = action
+    recommendation.feedback_rating = rating if action == "seen" else None
+    recommendation.feedback_at = utcnow()
+    db.commit()
+    db.refresh(recommendation)
+    return recommendation
