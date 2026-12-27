@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import Literal, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from letty.artifacts import ArtifactError
+from letty.candidates import CandidatePoolConfig
 from letty.catalogue import LoadedCatalogue, load_catalogue_artifact
 from letty.cf import LoadedSvdppItemFactors, load_svdpp_item_factors
 from letty.config import Settings
@@ -187,9 +188,38 @@ def get_recommendations(
     response: Response,
     db: Session = Depends(get_db),
     settings: Settings = Depends(_settings),
+    genres: list[str] | None = Query(default=None),
+    languages: list[str] | None = Query(default=None),
+    certifications: list[str] | None = Query(default=None),
+    year_min: int | None = Query(default=None, ge=1870, le=2100),
+    year_max: int | None = Query(default=None, ge=1870, le=2100),
+    runtime_min: int | None = Query(default=None, ge=1, le=600),
+    runtime_max: int | None = Query(default=None, ge=1, le=600),
 ) -> RecommendationsResponse:
     session = get_session(db, session_id)
+    candidate_config = CandidatePoolConfig(
+        genres=tuple(genres or()),
+        languages=tuple(languages or()),
+        certifications=tuple(certifications or()),
+        year_min=year_min,
+        year_max=year_max,
+        runtime_min=runtime_min,
+        runtime_max=runtime_max,
+    )
+    has_filters = any(
+        (
+            candidate_config.genres,
+            candidate_config.languages,
+            candidate_config.certifications,
+            candidate_config.year_min is not None,
+            candidate_config.year_max is not None,
+            candidate_config.runtime_min is not None,
+            candidate_config.runtime_max is not None,
+        )
+    )
     run = latest_recommendation_run(db, session)
+    if has_filters:
+        run = None
     if run is None:
         if session.status == "scoring":
             response.status_code = status.HTTP_202_ACCEPTED
@@ -211,7 +241,12 @@ def get_recommendations(
         curve = _reliability_curve(request)
         svdpp_item_factors = _svdpp_item_factors(request)
         if settings.queue_mode == "rq":
-            start_recommendation_scoring(db, session, settings)
+            start_recommendation_scoring(
+                db,
+                session,
+                settings,
+                candidate_config if has_filters else None,
+            )
             response.status_code = status.HTTP_202_ACCEPTED
             return _recommendations_response(session, None)
         run = build_and_persist_content_recommendations(
@@ -220,6 +255,7 @@ def get_recommendations(
             catalogue=catalogue,
             reliability_curve=curve,
             svdpp_item_factors=svdpp_item_factors,
+            candidate_config=candidate_config,
         )
     return _recommendations_response(session, run)
 

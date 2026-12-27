@@ -274,6 +274,41 @@ def test_candidate_pool_cf_hook_respects_seed_threshold_ranking_and_exclusions(
     assert pool.candidate_for(6) is None
 
 
+def test_candidate_pool_optional_filters(catalogue: LoadedCatalogue) -> None:
+    pool = generate_candidate_pool(
+        catalogue,
+        _user_films(),
+        config=CandidatePoolConfig(
+            genres=("Drama",),
+            languages=("en",),
+            year_min=2003,
+            year_max=2008,
+            runtime_min=103,
+            runtime_max=108,
+        ),
+    )
+
+    assert pool.tmdb_ids == (3, 7)
+    assert pool.candidate_for(99) is None
+    assert pool.candidate_for(3) is not None
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"year_min": 1800},
+        {"year_max": 2200},
+        {"runtime_min": 0},
+        {"runtime_max": 601},
+        {"year_min": 2010, "year_max": 2000},
+        {"runtime_min": 120, "runtime_max": 100},
+    ],
+)
+def test_candidate_pool_filter_validation(kwargs: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        CandidatePoolConfig(**kwargs)  # type: ignore[arg-type]
+
+
 def test_candidate_pool_can_be_empty(catalogue: LoadedCatalogue) -> None:
     all_ids = [film.tmdb_id for film in catalogue.films]
     user_films = [UserFilmStub(tmdb_id=tmdb_id, watched=True, seen=True) for tmdb_id in all_ids]

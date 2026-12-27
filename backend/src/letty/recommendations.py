@@ -675,6 +675,15 @@ def build_content_recommendations(
             "min_vote_count": pool.min_vote_count,
             "neighbour_min_rating": pool.neighbour_min_rating,
             "seed_tmdb_ids": list(pool.seed_tmdb_ids),
+            "filters": {
+                "genres": list(candidate_config.genres) if candidate_config else [],
+                "languages": list(candidate_config.languages) if candidate_config else [],
+                "certifications": list(candidate_config.certifications) if candidate_config else [],
+                "year_min": candidate_config.year_min if candidate_config else None,
+                "year_max": candidate_config.year_max if candidate_config else None,
+                "runtime_min": candidate_config.runtime_min if candidate_config else None,
+                "runtime_max": candidate_config.runtime_max if candidate_config else None,
+            },
         },
         "training": {
             "ratings": int(target.size),

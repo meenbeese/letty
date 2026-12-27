@@ -46,12 +46,34 @@ def _is_finite_number(value: object) -> bool:
     )
 
 
+def _normalize_filter_values(values: object) -> tuple[str, ...]:
+    if isinstance(values, str):
+        values = (values,)
+    if not isinstance(values, Iterable):
+        raise ValueError("filter values must be a string or iterable of strings")
+    normalized: set[str] = set()
+    for value in values:
+        if not isinstance(value, str):
+            raise ValueError("filter values must be strings")
+        cleaned = value.strip().casefold()
+        if cleaned:
+            normalized.add(cleaned)
+    return tuple(sorted(normalized))
+
+
 @dataclass(frozen=True)
 class CandidatePoolConfig:
     """Policy settings for candidate pool generation."""
 
     min_vote_count: int = 50
     neighbour_min_rating: float = 4.0
+    genres: tuple[str, ...] = ()
+    languages: tuple[str, ...] = ()
+    certifications: tuple[str, ...] = ()
+    year_min: int | None = None
+    year_max: int | None = None
+    runtime_min: int | None = None
+    runtime_max: int | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.min_vote_count, bool) or not isinstance(self.min_vote_count, int):
@@ -63,6 +85,43 @@ class CandidatePoolConfig:
         threshold = float(self.neighbour_min_rating)
         if not 0.0 < threshold <= 5.0:
             raise ValueError("neighbour_min_rating must be greater than 0 and at most 5.0")
+        object.__setattr__(self, "genres", _normalize_filter_values(self.genres))
+        object.__setattr__(self, "languages", _normalize_filter_values(self.languages))
+        object.__setattr__(
+            self,
+            "certifications",
+            _normalize_filter_values(self.certifications),
+        )
+        for name, value in (
+            ("year_min", self.year_min),
+            ("year_max", self.year_max),
+            ("runtime_min", self.runtime_min),
+            ("runtime_max", self.runtime_max),
+        ):
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int)
+            ):
+                raise ValueError(f"{name} must be an integer or None")
+        if self.year_min is not None and not 1870 <= self.year_min <= 2100:
+            raise ValueError("year_min must be between 1870 and 2100")
+        if self.year_max is not None and not 1870 <= self.year_max <= 2100:
+            raise ValueError("year_max must be between 1870 and 2100")
+        if (
+            self.year_min is not None
+            and self.year_max is not None
+            and self.year_min > self.year_max
+        ):
+            raise ValueError("year_min must not exceed year_max")
+        if self.runtime_min is not None and not 1 <= self.runtime_min <= 600:
+            raise ValueError("runtime_min must be between 1 and 600")
+        if self.runtime_max is not None and not 1 <= self.runtime_max <= 600:
+            raise ValueError("runtime_max must be between 1 and 600")
+        if (
+            self.runtime_min is not None
+            and self.runtime_max is not None
+            and self.runtime_min > self.runtime_max
+        ):
+            raise ValueError("runtime_min must not exceed runtime_max")
 
 
 @dataclass(frozen=True)
@@ -138,6 +197,40 @@ class CandidatePool:
         return None
 
 
+def candidate_matches_filters(film: FilmFeatures, config: CandidatePoolConfig) -> bool:
+    """Return whether catalogue metadata satisfies optional candidate filters."""
+    if config.genres:
+        genres = {genre.strip().casefold() for genre in film.genres}
+        if not genres.intersection(config.genres):
+            return False
+    if config.languages:
+        if film.original_language is None:
+            return False
+        if film.original_language.strip().casefold() not in config.languages:
+            return False
+    if config.certifications:
+        if film.certification is None:
+            return False
+        if film.certification.strip().casefold() not in config.certifications:
+            return False
+    if config.year_min is not None and (
+        film.year is None or film.year < config.year_min
+    ):
+        return False
+    if config.year_max is not None and (
+        film.year is None or film.year > config.year_max
+    ):
+        return False
+    if config.runtime_min is not None and (
+        film.runtime is None or film.runtime < config.runtime_min
+    ):
+        return False
+    return not (
+        config.runtime_max is not None
+        and (film.runtime is None or film.runtime > config.runtime_max)
+    )
+
+
 def generate_candidate_pool(
     catalogue: LoadedCatalogue,
     user_films: Iterable[UserFilmLike],
@@ -211,6 +304,19 @@ def generate_candidate_pool(
         catalogue_entry = catalogue_by_id.get(tmdb_id)
         catalogue_index = catalogue_entry[0] if catalogue_entry is not None else None
         film = catalogue_entry[1] if catalogue_entry is not None else None
+        if film is not None:
+            if not candidate_matches_filters(film, resolved):
+                continue
+        elif (
+            resolved.genres
+            or resolved.languages
+            or resolved.certifications
+            or resolved.year_min is not None
+            or resolved.year_max is not None
+            or resolved.runtime_min is not None
+            or resolved.runtime_max is not None
+        ):
+            continue
         edges = tuple(
             sorted(
                 neighbour_edges.get(tmdb_id, ()),

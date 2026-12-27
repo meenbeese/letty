@@ -7,6 +7,7 @@ from rq import Queue, Retry
 from sqlalchemy.orm import Session, sessionmaker
 
 from letty.artifacts import ArtifactError, FileSystemArtifactStore
+from letty.candidates import CandidatePoolConfig
 from letty.catalogue import LoadedCatalogue, load_catalogue_artifact
 from letty.cf import LoadedSvdppItemFactors, load_svdpp_item_factors
 from letty.config import Settings
@@ -57,13 +58,18 @@ def enqueue_matching(session_id: str, settings: Settings) -> None:
         raise QueueUnavailableError(f"could not enqueue matching job: {exc}") from exc
 
 
-def enqueue_recommendations(session_id: str, settings: Settings) -> None:
+def enqueue_recommendations(
+    session_id: str,
+    settings: Settings,
+    candidate_config: CandidatePoolConfig | None = None,
+) -> None:
     try:
         connection = Redis.from_url(settings.redis_url)
         queue = Queue(QUEUE_NAME, connection=connection, default_timeout=JOB_TIMEOUT_SECONDS)
         queue.enqueue(
             "letty.jobs.recommend_session_job",
             session_id,
+            candidate_config=candidate_config,
             retry=RECOMMENDATION_JOB_RETRY,
         )
     except Exception as exc:  # redis raises several connection/pool exception types
@@ -71,7 +77,10 @@ def enqueue_recommendations(session_id: str, settings: Settings) -> None:
 
 
 def start_recommendation_scoring(
-    db: Session, session: SessionRecord, settings: Settings
+    db: Session,
+    session: SessionRecord,
+    settings: Settings,
+    candidate_config: CandidatePoolConfig | None = None,
 ) -> None:
     """Mark a session as scoring and enqueue its recommendation job."""
     if session.id is None:
@@ -81,7 +90,10 @@ def start_recommendation_scoring(
     db.commit()
 
     try:
-        enqueue_recommendations(session.id, settings)
+        if candidate_config is None:
+            enqueue_recommendations(session.id, settings)
+        else:
+            enqueue_recommendations(session.id, settings, candidate_config)
     except QueueUnavailableError as exc:
         mark_failed(db, session.id, str(exc))
         raise
@@ -144,6 +156,7 @@ def recommend_session_job(
     catalogue: LoadedCatalogue | None = None,
     reliability_curve: ReliabilityCurve | None = None,
     svdpp_item_factors: LoadedSvdppItemFactors | None = None,
+    candidate_config: CandidatePoolConfig | None = None,
 ) -> str | None:
     """RQ entry point: build and persist recommendations for a session.
 
@@ -160,11 +173,32 @@ def recommend_session_job(
 
         existing = latest_recommendation_run(db, session)
         if existing is not None:
-            if session.status != "ready" or session.error is not None:
+            existing_filters = (
+                existing.metadata_json.get("candidate_pool", {}).get("filters")
+                if isinstance(existing.metadata_json, dict)
+                else None
+            )
+            requested_filters = (
+                {
+                    "genres": list(candidate_config.genres),
+                    "languages": list(candidate_config.languages),
+                    "certifications": list(candidate_config.certifications),
+                    "year_min": candidate_config.year_min,
+                    "year_max": candidate_config.year_max,
+                    "runtime_min": candidate_config.runtime_min,
+                    "runtime_max": candidate_config.runtime_max,
+                }
+                if candidate_config is not None
+                else None
+            )
+            if candidate_config is None and (
+                session.status != "ready" or session.error is not None
+            ):
                 session.status = "ready"
                 session.error = None
                 db.commit()
-            return existing.id
+            if candidate_config is None or existing_filters == requested_filters:
+                return existing.id
 
         if session.status not in {"scoring", "matched", "failed"}:
             return None
@@ -188,6 +222,7 @@ def recommend_session_job(
                 catalogue=resolved_catalogue,
                 reliability_curve=resolved_reliability_curve,
                 svdpp_item_factors=resolved_svdpp,
+                candidate_config=candidate_config,
             )
             return run.id
         except (RecommendationsUnavailableError, IneligibleUserError) as exc:
