@@ -3,9 +3,11 @@ from __future__ import annotations
 from functools import lru_cache
 
 from redis import Redis
-from rq import Queue
+from rq import Queue, Retry
 from sqlalchemy.orm import Session, sessionmaker
 
+from letty.artifacts import ArtifactError, FileSystemArtifactStore
+from letty.catalogue import LoadedCatalogue, load_catalogue_artifact
 from letty.config import Settings
 from letty.db import build_engine, build_session_factory
 from letty.import_service import (
@@ -14,7 +16,14 @@ from letty.import_service import (
     match_pending_films,
     store_upload,
 )
+from letty.modeling.calibration import ReliabilityCurve
+from letty.modeling.content import IneligibleUserError
 from letty.models import SessionRecord
+from letty.recommendations import (
+    RecommendationsUnavailableError,
+    build_and_persist_content_recommendations,
+    latest_recommendation_run,
+)
 from letty.schemas import MatchCounts, UploadRatingsIn
 from letty.tmdb import (
     TmdbClient,
@@ -25,6 +34,7 @@ from letty.tmdb import (
 
 QUEUE_NAME = "letty"
 JOB_TIMEOUT_SECONDS = 900
+RECOMMENDATION_JOB_RETRY = Retry(max=3, interval=[10, 30, 60])
 
 
 class QueueUnavailableError(RuntimeError):
@@ -44,6 +54,36 @@ def enqueue_matching(session_id: str, settings: Settings) -> None:
         queue.enqueue("letty.jobs.match_session_job", session_id)
     except Exception as exc:  # redis raises several connection/pool exception types
         raise QueueUnavailableError(f"could not enqueue matching job: {exc}") from exc
+
+
+def enqueue_recommendations(session_id: str, settings: Settings) -> None:
+    try:
+        connection = Redis.from_url(settings.redis_url)
+        queue = Queue(QUEUE_NAME, connection=connection, default_timeout=JOB_TIMEOUT_SECONDS)
+        queue.enqueue(
+            "letty.jobs.recommend_session_job",
+            session_id,
+            retry=RECOMMENDATION_JOB_RETRY,
+        )
+    except Exception as exc:  # redis raises several connection/pool exception types
+        raise QueueUnavailableError(f"could not enqueue recommendation job: {exc}") from exc
+
+
+def start_recommendation_scoring(
+    db: Session, session: SessionRecord, settings: Settings
+) -> None:
+    """Mark a session as scoring and enqueue its recommendation job."""
+    if session.id is None:
+        raise ValueError("session must be persisted before scoring")
+    session.status = "scoring"
+    session.error = None
+    db.commit()
+
+    try:
+        enqueue_recommendations(session.id, settings)
+    except QueueUnavailableError as exc:
+        mark_failed(db, session.id, str(exc))
+        raise
 
 
 def match_session_job(session_id: str) -> None:
@@ -66,6 +106,77 @@ def match_session_job(session_id: str) -> None:
         except Exception as exc:  # keep the session inspectable even on unexpected failures
             db.rollback()
             mark_failed(db, session_id, f"Matching failed: {type(exc).__name__}: {exc}")
+
+
+def _load_worker_catalogue(settings: Settings) -> LoadedCatalogue:
+    try:
+        store = FileSystemArtifactStore(settings.artifact_dir)
+        return load_catalogue_artifact(store)
+    except ArtifactError as exc:
+        raise RecommendationsUnavailableError(
+            f"TMDB catalogue artifact is unavailable: {exc}"
+        ) from exc
+
+
+def recommend_session_job(
+    session_id: str,
+    *,
+    settings: Settings | None = None,
+    catalogue: LoadedCatalogue | None = None,
+    reliability_curve: ReliabilityCurve | None = None,
+) -> str | None:
+    """RQ entry point: build and persist recommendations for a session.
+
+    The job is idempotent: an existing recommendation run is returned instead of rebuilding.
+    Permanent input/configuration failures mark the session failed; unexpected failures are
+    marked failed and re-raised so RQ can apply the configured retry policy.
+    """
+    resolved_settings = settings or Settings()
+    factory = _job_session_factory(resolved_settings.database_url)
+    with factory() as db:
+        session = db.get(SessionRecord, session_id)
+        if session is None:
+            return None
+
+        existing = latest_recommendation_run(db, session)
+        if existing is not None:
+            if session.status != "ready" or session.error is not None:
+                session.status = "ready"
+                session.error = None
+                db.commit()
+            return existing.id
+
+        if session.status not in {"scoring", "matched", "failed"}:
+            return None
+
+        try:
+            resolved_catalogue = (
+                catalogue if catalogue is not None else _load_worker_catalogue(resolved_settings)
+            )
+            if reliability_curve is None:
+                raise RecommendationsUnavailableError(
+                    "global reliability curve is unavailable; refusing to display "
+                    "uncalibrated percentages"
+                )
+            run = build_and_persist_content_recommendations(
+                db,
+                session,
+                catalogue=resolved_catalogue,
+                reliability_curve=reliability_curve,
+            )
+            return run.id
+        except (RecommendationsUnavailableError, IneligibleUserError) as exc:
+            db.rollback()
+            mark_failed(db, session_id, f"Recommendation scoring failed: {exc}")
+            return None
+        except Exception as exc:
+            db.rollback()
+            mark_failed(
+                db,
+                session_id,
+                f"Recommendation scoring failed: {type(exc).__name__}: {exc}",
+            )
+            raise
 
 
 def upload_and_match(

@@ -18,7 +18,8 @@ Upload a Letterboxd export, predict how likely you are to rate each unseen film 
 | Merge rules for ratings / watched / watchlist rows | Implemented |
 | Strict TMDB title + year (±1) / original-title matching | Implemented |
 | Review queue + manual corrections (`GET/POST /sessions/{id}/matches`) | Implemented |
-| Inline matching and Redis/RQ enqueue path | Implemented; RQ integration test pending |
+| Inline matching and Redis/RQ enqueue path | Implemented; live Redis integration test pending |
+| Inline or Redis/RQ recommendation scoring jobs (retry-aware, idempotent) | Implemented (curve artifact pending; worker refuses without it) |
 | Versioned artifact manifests + local filesystem store (immutable, checksummed, expiry-aware) | Implemented |
 | TMDB film catalogue artifact builder/loader (vote floor, feature matrix, neighbour edges) | Implemented |
 | Candidate pool generation (seen/watchlist exclusions, vote floor, ≥4★ neighbours/CF hook) | Implemented |
@@ -62,11 +63,11 @@ The same backend checks run in `.github/workflows/ci.yml`.
 
 ```bash
 cp .env.example .env
-# Optionally set LETTY_QUEUE_MODE=rq in .env to enqueue matching to the RQ worker.
+# Optionally set LETTY_QUEUE_MODE=rq in .env to enqueue matching and scoring to the RQ worker.
 docker compose up --build
 ```
 
-With `LETTY_QUEUE_MODE=inline`, uploads match synchronously inside the API process. With `rq`, uploads return `202` with pending rows and the worker runs `letty.jobs.match_session_job` and updates the session.
+With `LETTY_QUEUE_MODE=inline`, uploads match and recommendation requests score synchronously inside the API process. With `rq`, uploads return `202` with pending rows and the worker runs `letty.jobs.match_session_job`; recommendation requests mark the session `scoring`, enqueue `letty.jobs.recommend_session_job` with retries, and return `202` until the worker persists a run.
 
 ## API walkthrough
 
@@ -116,12 +117,12 @@ curl -s -X POST "http://localhost:8000/sessions/$SESSION_ID/feedback" \
 - Extra fields (for example `letterboxd_uri` or dates) are rejected with `422`. Re-uploading to a session replaces its film set and clears old recommendations.
 - A match is automatic only when normalized title or original title is equal **and** exactly one candidate has a year within ±1. Everything else requires manual confirmation. Candidate IDs not present in the stored review snapshot are rejected.
 - A manual correction sets the row to `manual`; if two rows resolve to the same TMDB ID they are merged into one user-film record.
-- `GET /sessions/{id}/recommendations` serves the latest persisted run. If none exists and matching is complete, it builds and persists one on demand; otherwise it returns `409` (matching incomplete/review pending), `422` (ineligible history), or `503` (catalogue or global reliability curve unavailable). Errors never include percentages.
+- `GET /sessions/{id}/recommendations` serves the latest persisted run. If none exists and matching is complete, inline mode builds and persists one on demand; `rq` mode marks the session `scoring`, enqueues a retry-aware worker job, and returns `202` with empty items until the run is ready (poll the same endpoint). Otherwise it returns `409` (matching incomplete/review pending/failed), `422` (ineligible history), or `503` (catalogue, global reliability curve, or queue unavailable). Errors never include percentages. Worker jobs are idempotent: a retry returns the existing run instead of creating a duplicate.
 - `POST /sessions/{id}/feedback` updates `seen` (with optional half-star rating) or `not_interested` on one item in the latest run. Feedback is stored separately from `UserFilm`, so it never changes the user's ratings; `not_interested` with a rating is rejected.
 
 ### Session statuses
 
-`created → queued/matching → needs_review → matched → scoring → ready`. Any job failure sets `failed` with a readable `error`. The current recommendations endpoint builds synchronously from `matched` to `ready`.
+`created → queued/matching → needs_review → matched → scoring → ready`. Any job failure sets `failed` with a readable `error`. Inline mode transitions directly from `matched` to `ready`; `rq` mode transitions `matched → scoring → ready` via the worker, and transient worker failures are retried up to three times with backoff.
 
 ## Project layout
 
@@ -139,7 +140,7 @@ curl -s -X POST "http://localhost:8000/sessions/$SESSION_ID/feedback" \
 │   │   ├── schemas.py             # strict request/response contracts
 │   │   ├── normalize.py, matching.py, tmdb.py
 │   │   ├── import_service.py      # merge, dedupe, review, corrections
-│   │   ├── jobs.py                # inline / RQ matching orchestration
+│   │   ├── jobs.py                # inline / RQ matching and scoring orchestration
 │   │   ├── artifacts/             # versioned manifests + filesystem artifact store
 │   │   ├── catalogue/             # TMDB film catalogue artifact builder + loader
 │   │   ├── candidates.py          # candidate pool generation from catalogue + edges
@@ -252,7 +253,7 @@ run = build_and_persist_content_recommendations(
 ## Implementation notes and known limits
 
 - **Artifacts** have a local filesystem adapter only; the TMDB catalogue builder/loader and catalogue-based candidate pool generator are implemented, while object storage, the MovieLens SVD++ builder, and the reliability-curve builder are not built yet.
-- **Candidate pools** include catalogue films meeting the vote floor plus ≥4★ neighbour/CF sources. Content-only scoring, ranking, diversity caps, evidence, top-20 persistence, and API serving are implemented; filters, background scoring jobs, and CF/stacker paths are not wired yet.
+- **Candidate pools** include catalogue films meeting the vote floor plus ≥4★ neighbour/CF sources. Content-only scoring, ranking, diversity caps, evidence, top-20 persistence, API serving, and inline/RQ scoring jobs are implemented; filters and CF/stacker paths are not wired yet.
 - **TMDB matching** uses search results only; runtime/director disambiguation and manual free-search (for unmatched rows with no candidates) are not built yet.
 - **Eligibility:** the content model needs ≥20 usable ratings, both classes, and at least 5 positives and 5 negatives so the outer 5-fold CV is stratified. Inner folds adapt down from 5 when an outer-training fold has fewer minority rows.
 - **Calibration:** the isotonic calibrator blends the user curve with a supplied `ReliabilityCurve` by `n / (n + prior_strength)`. The API refuses with `503` rather than showing percentages when no global curve is configured; the MovieLens-derived curve artifact loader is still pending.

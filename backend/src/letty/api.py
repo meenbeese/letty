@@ -15,7 +15,7 @@ from letty.import_service import (
     get_session,
     review_items,
 )
-from letty.jobs import upload_and_match
+from letty.jobs import start_recommendation_scoring, upload_and_match
 from letty.modeling.calibration import ReliabilityCurve
 from letty.models import RecommendationRun, SessionRecord
 from letty.recommendations import (
@@ -74,31 +74,35 @@ def _reliability_curve(request: Request) -> ReliabilityCurve:
 
 
 def _recommendations_response(
-    session: SessionRecord, run: RecommendationRun
+    session: SessionRecord, run: RecommendationRun | None
 ) -> RecommendationsResponse:
-    items = [
-        RecommendationOut(
-            tmdb_id=item.tmdb_id,
-            position=item.position,
-            title=item.title,
-            year=item.year,
-            score=item.score,
-            confidence_low=item.ci_low,
-            confidence_high=item.ci_high,
-            display_percent=item.display_percent,
-            reasons=[ReasonOut.model_validate(reason) for reason in item.reasons],
-            feedback=cast(Literal["seen", "not_interested"] | None, item.feedback),
-            feedback_rating=item.feedback_rating,
-            film_metadata=dict(item.film_metadata or {}),
-        )
-        for item in sorted(run.recommendations, key=lambda row: row.position)
-    ]
+    items = (
+        [
+            RecommendationOut(
+                tmdb_id=item.tmdb_id,
+                position=item.position,
+                title=item.title,
+                year=item.year,
+                score=item.score,
+                confidence_low=item.ci_low,
+                confidence_high=item.ci_high,
+                display_percent=item.display_percent,
+                reasons=[ReasonOut.model_validate(reason) for reason in item.reasons],
+                feedback=cast(Literal["seen", "not_interested"] | None, item.feedback),
+                feedback_rating=item.feedback_rating,
+                film_metadata=dict(item.film_metadata or {}),
+            )
+            for item in sorted(run.recommendations, key=lambda row: row.position)
+        ]
+        if run is not None
+        else []
+    )
     return RecommendationsResponse(
         session_id=session.id,
         status=session.status,
-        run_id=run.id,
-        model_version=run.model_version,
-        generated_at=run.created_at,
+        run_id=run.id if run is not None else None,
+        model_version=run.model_version if run is not None else None,
+        generated_at=run.created_at if run is not None else None,
         calibration_note=None,
         items=items,
     )
@@ -166,11 +170,16 @@ def confirm_session_matches(
 def get_recommendations(
     session_id: str,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
+    settings: Settings = Depends(_settings),
 ) -> RecommendationsResponse:
     session = get_session(db, session_id)
     run = latest_recommendation_run(db, session)
     if run is None:
+        if session.status == "scoring":
+            response.status_code = status.HTTP_202_ACCEPTED
+            return _recommendations_response(session, None)
         if session.status == "needs_review":
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -184,11 +193,17 @@ def get_recommendations(
                     f"(status: {session.status})"
                 ),
             )
+        catalogue = _catalogue(request)
+        curve = _reliability_curve(request)
+        if settings.queue_mode == "rq":
+            start_recommendation_scoring(db, session, settings)
+            response.status_code = status.HTTP_202_ACCEPTED
+            return _recommendations_response(session, None)
         run = build_and_persist_content_recommendations(
             db,
             session,
-            catalogue=_catalogue(request),
-            reliability_curve=_reliability_curve(request),
+            catalogue=catalogue,
+            reliability_curve=curve,
         )
     return _recommendations_response(session, run)
 

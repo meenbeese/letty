@@ -83,10 +83,11 @@ def make_client(tmdb: FakeTmdbClient) -> Iterator[Any]:
         queue_mode: str = "inline",
         **setting_overrides: Any,
     ) -> TestClient:
+        database_url = setting_overrides.pop("database_url", "sqlite://")
         settings = Settings(
             _env_file=None,
             environment="test",
-            database_url="sqlite://",
+            database_url=database_url,
             queue_mode=queue_mode,
             tmdb_bearer_token=None,
             cors_origins="",
