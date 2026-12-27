@@ -19,6 +19,7 @@ Upload a Letterboxd export, predict how likely you are to rate each unseen film 
 | Strict TMDB title + year (±1) / original-title matching | Implemented |
 | Review queue + manual corrections (`GET/POST /sessions/{id}/matches`) | Implemented |
 | Inline matching and Redis/RQ enqueue path | Implemented; RQ integration test pending |
+| Versioned artifact manifests + local filesystem store (immutable, checksummed, expiry-aware) | Implemented |
 | Film feature vectorizer (sparse, frequency-floored, versioned) | Implemented |
 | Per-user L2 logistic content model with nested 5-fold CV | Implemented |
 | Nested OOF scores + isotonic calibration shrunk to a reliability curve | Implemented (curve artifact pending) |
@@ -126,6 +127,7 @@ curl -s "http://localhost:8000/sessions/$SESSION_ID"
 │   │   ├── normalize.py, matching.py, tmdb.py
 │   │   ├── import_service.py      # merge, dedupe, review, corrections
 │   │   ├── jobs.py                # inline / RQ matching orchestration
+│   │   ├── artifacts/             # versioned manifests + filesystem artifact store
 │   │   ├── features/              # film dataclass + sparse vectorizer
 │   │   └── modeling/              # nested-CV content model + calibration
 │   └── tests/
@@ -134,8 +136,25 @@ curl -s "http://localhost:8000/sessions/$SESSION_ID"
 └── README.md
 ```
 
+## Versioned artifacts
+
+Offline data products (catalogue snapshots, vectorizers, reliability curves, CF factors) will live behind `ArtifactStore` (`letty.artifacts`). The current adapter is `FileSystemArtifactStore`:
+
+```text
+<root>/<kind>/<version>/manifest.json       # canonical JSON: identity, timestamps, per-file SHA-256 + size
+<root>/<kind>/<version>/<payload files...>
+<root>/.staging/                            # transient atomic-publish workspace
+```
+
+- Versions are immutable: publishing an existing `(kind, version)` fails.
+- Payloads are written to a staging directory and renamed into place; failures leave no partial artifacts.
+- `get_manifest` validates identity and schema; `verify`/`read_bytes` detect checksum mismatches, missing payloads, and unlisted files.
+- `resolve(kind)` returns the newest unexpired version; an artifact is expired at `expires_at` and never selected after that unless `allow_expired=True` is explicitly passed.
+- Paths and identifiers are validated against traversal, and `manifest.json` is reserved.
+
 ## Implementation notes and known limits
 
+- **Artifacts** have a local filesystem adapter only; object storage and artifact builders are not implemented yet.
 - **TMDB matching** uses search results only; runtime/director disambiguation and manual free-search (for unmatched rows with no candidates) are not built yet.
 - **Eligibility:** the content model needs ≥20 usable ratings, both classes, and at least 5 positives and 5 negatives so the outer 5-fold CV is stratified. Inner folds adapt down from 5 when an outer-training fold has fewer minority rows.
 - **Calibration:** the isotonic calibrator blends the user curve with a supplied `ReliabilityCurve` by `n / (n + prior_strength)`. The MovieLens-derived curve artifact and the serving-side refusal to show uncalibrated percentages are not wired yet.

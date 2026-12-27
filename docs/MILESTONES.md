@@ -12,7 +12,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] CI workflow running backend lint, mypy, and tests
 - [ ] Extend CI with frontend typecheck/build once the Next.js app exists
 
-**Exit check:** `uv run pytest` passes; docs describe how to run the stack. (Backend passes: 57 tests; CI workflow added.)
+**Exit check:** `uv run pytest` passes; docs describe how to run the stack. (Backend passes: 106 tests; CI workflow added.)
 
 ## M1 — Session API, import, and TMDB matching
 **Outcome:** A parsed Letterboxd export can be uploaded, matched against TMDB, reviewed, and corrected without storing raw ZIP data.
@@ -33,13 +33,14 @@ Each milestone ends with a demonstrable result and automated checks where practi
 **Outcome:** Offline artifacts can be built, versioned, loaded by the API, and refreshed safely.
 
 - [ ] TMDB film feature extraction and frequency-floor configuration
-- [ ] Artifact manifest (schema version, dataset/version IDs, created-at, checksum, expiry ≤ 6 months)
-- [ ] Object-storage adapter and local filesystem adapter
+- [x] Artifact manifest schema (schema version, kind/version, created/expiry timestamps, per-file SHA-256/size, metadata)
+- [x] Local filesystem adapter: atomic immutable publish, checksum verification, expiry-aware latest-version resolution
+- [ ] Object-storage adapter implementing the `ArtifactStore` protocol
 - [ ] Candidate catalogue snapshot (vote count ≥ 50) with TMDB similar/recommendations as candidate edges only
 - [ ] MovieLens Latest loader, `links.csv` linkage, and SVD++ 64-factor training job
 - [ ] Tests for feature leakage guards (neighbours never enter features)
 
-**Exit check:** A rebuild produces a new immutable artifact version loadable by the scorer.
+**Exit check:** A rebuild produces a new immutable artifact version loadable by the scorer. (Storage/manifests done; builders pending.)
 
 ## M3 — Content model and out-of-fold evaluation
 **Outcome:** For a user with ≥20 ratings and both classes, the service trains a per-user content ranker and reports honest out-of-fold scores.
