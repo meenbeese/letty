@@ -8,7 +8,7 @@ from pathlib import Path
 
 from letty.artifacts import ArtifactStore, FileSystemArtifactStore, S3ArtifactStore
 from letty.catalogue import CatalogueConfig, build_catalogue_artifact, load_catalogue_artifact
-from letty.cf import load_movielens_dataset
+from letty.cf import build_svdpp_item_factors_artifact, load_movielens_dataset
 from letty.config import Settings
 from letty.modeling.calibration import publish_reliability_curve
 from letty.modeling.calibration_builder import build_reliability_curve_from_movielens
@@ -54,6 +54,14 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=100,
         help="Maximum eligible MovieLens users used for nested OOF calibration (default: 100)",
     )
+    parser.add_argument(
+        "--with-svdpp",
+        action="store_true",
+        help=(
+            "Also train and publish the MovieLens SVD++ item-factor artifact "
+            "for offline evaluation"
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -92,12 +100,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     curve_manifest = publish_reliability_curve(store, calibration.curve)
 
+    svdpp_manifest = None
+    if args.with_svdpp:
+        print("Training MovieLens SVD++ item factors.")
+        svdpp_manifest = build_svdpp_item_factors_artifact(store, dataset)
+
+    location = settings.artifact_dir if settings.artifact_store == "filesystem" else "S3"
     print(
         f"Published catalogue {catalogue_manifest.version} "
         f"({len(catalogue.films):,} films) and reliability curve {curve_manifest.version} "
         f"({calibration.user_count:,} users, {calibration.rating_count:,} held-out ratings) "
-        f"to {settings.artifact_dir if settings.artifact_store == 'filesystem' else 'S3'}."
+        f"to {location}."
     )
+    if svdpp_manifest is not None:
+        print(f"Published SVD++ item factors {svdpp_manifest.version} to {location}.")
     return 0
 
 

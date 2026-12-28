@@ -89,14 +89,32 @@ curl --fail --location --output backend/.data/ml-latest-small.zip \
   https://files.grouplens.org/datasets/movielens/ml-latest-small.zip
 unzip -o backend/.data/ml-latest-small.zip -d backend/.data
 cd backend
-uv run python -m letty.artifact_setup --movielens-dir .data/ml-latest-small
+uv run python -m letty.artifact_setup --movielens-dir .data/ml-latest-small --with-svdpp
 ```
 
 This uses the TMDB credentials in the root `.env`, discovers up to 500 pages of movies, fetches
 their details, and derives the reliability curve from nested out-of-fold predictions for up to
-100 eligible MovieLens users. The catalogue build can make thousands of TMDB requests and may
-take a while. MovieLens Latest Small is suitable for local development, not as a production
-calibration source. Artifacts are written to `LETTY_ARTIFACT_DIR` (default: `backend/artifacts`).
+100 eligible MovieLens users. Pass `--with-svdpp` to also train and publish the MovieLens SVD++
+item-factor artifact needed for CF and hybrid serving or evaluation. The catalogue build can
+make thousands of TMDB requests and may take a while. MovieLens Latest Small is suitable for
+local development, not as a production calibration source. Artifacts are written to
+`LETTY_ARTIFACT_DIR` (default: `backend/artifacts`).
+
+### Run the offline evaluation benchmark
+
+The offline holdout benchmark compares four MovieLens models on the same eligible users:
+popularity, content-only, CF-only, and hybrid. It reports NDCG@10, Recall@20, Brier, and ECE.
+
+```bash
+cd backend
+uv run python -m letty.evaluation --movielens-dir .data/ml-latest-small \
+  --output artifacts/offline_evaluation.json
+```
+
+Each user's catalogue-backed ratings are split deterministically into a stratified 80/20
+train/holdout set; held-out ratings at or above 3.5★ are relevant. Use `--skip-cf` to run only
+popularity and content-only when no SVD++ artifact is available, or pass artifact version flags
+to pin specific catalogue, SVD++ or reliability-curve versions.
 
 ### Run with Docker Compose
 

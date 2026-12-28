@@ -99,8 +99,8 @@ Each milestone ends with a demonstrable result and automated checks where practi
 ## M7 — Evaluation, release gates, and compliance
 **Outcome:** The prototype can be measured against the release gates and has documented compliance posture.
 
-- [ ] Offline MovieLens holdout benchmark (popularity, content-only, CF-only, hybrid)
-- [ ] Metrics: NDCG@10, Recall@20, Brier, ECE
+- [x] Offline MovieLens holdout benchmark (popularity, content-only, CF-only, hybrid)
+- [x] Metrics: NDCG@10, Recall@20, Brier, ECE
 - [ ] In-app stratified 20% backtest for users with ≥30 ratings
 - [ ] Gate: hybrid beats best single component on NDCG@10
 - [ ] Gate: aggregate ECE ≤ 0.05 for users with ≥50 ratings
