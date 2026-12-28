@@ -108,6 +108,10 @@ function readRecommendationCountSetting(): number {
   return [5, 10, 20, 50].includes(stored) ? stored : 10;
 }
 
+function readShowAdvancedDataSetting(): boolean {
+  return window.localStorage.getItem("letty-show-advanced-data") === "true";
+}
+
 function saveSetting(key: string, value: string) {
   window.localStorage.setItem(key, value);
   window.dispatchEvent(new Event(settingsChangeEvent));
@@ -305,6 +309,11 @@ export default function Home() {
     readRecommendationCountSetting,
     () => 10,
   );
+  const showAdvancedData = useSyncExternalStore(
+    subscribeToSettings,
+    readShowAdvancedDataSetting,
+    () => false,
+  );
   const [unavailablePosters, setUnavailablePosters] = useState<
     Record<number, true>
   >({});
@@ -450,7 +459,7 @@ export default function Home() {
         const response = await getMatches(sessionId);
         setUnsupportedItems(response.unsupported_items);
         await loadRecommendations(sessionId);
-        await loadBacktest(sessionId, ratingTotal);
+        if (showAdvancedData) await loadBacktest(sessionId, ratingTotal);
         return;
       }
       if (current.status === "failed") {
@@ -491,7 +500,7 @@ export default function Home() {
       setManualReviewOpen(false);
       if (response.items.length === 0) {
         await loadRecommendations(session.id);
-        await loadBacktest(session.id, ratingCount);
+        if (showAdvancedData) await loadBacktest(session.id, ratingCount);
       } else {
         setStatus(
           `${corrections.length} matched. ${response.items.length} film(s) still need review.`,
@@ -690,6 +699,28 @@ export default function Home() {
                     </option>
                   ))}
                 </select>
+                <label
+                  className="mt-2 flex min-h-10 items-center justify-between gap-3 border-t border-line pt-3 text-sm font-medium text-ink"
+                  htmlFor="show-advanced-data"
+                >
+                  <span>Show advanced data</span>
+                  <input
+                    id="show-advanced-data"
+                    type="checkbox"
+                    className="size-4 accent-accent"
+                    checked={showAdvancedData}
+                    onChange={(event) => {
+                      const enabled = event.target.checked;
+                      saveSetting("letty-show-advanced-data", String(enabled));
+                      if (enabled && session) {
+                        void loadBacktest(session.id, ratingCount);
+                      } else {
+                        setBacktest(null);
+                        setBacktestError("");
+                      }
+                    }}
+                  />
+                </label>
               </div>
             )}
           </div>
@@ -1150,7 +1181,7 @@ export default function Home() {
                   )}
                 </section>
               )}
-              {backtestError && !backtest && (
+              {showAdvancedData && backtestError && !backtest && (
                 <p
                   className="backtest-note mt-4 text-sm leading-6 text-muted"
                   role="status"
@@ -1158,7 +1189,7 @@ export default function Home() {
                   {backtestError}
                 </p>
               )}
-              {backtest && (
+              {showAdvancedData && backtest && (
                 <section
                   className="backtest mt-8 rounded-xl border border-line bg-surface p-5"
                   aria-labelledby="backtest-heading"

@@ -10,6 +10,7 @@ normalized rows to the FastAPI backend.
 - [Technical specification](docs/TECHNICAL_SPEC.md)
 - [Milestones](docs/MILESTONES.md)
 - [Compliance, integration, and bias notes](docs/COMPLIANCE.md)
+- [Hosted deployment guide](docs/DEPLOYMENT.md)
 
 ## Architecture
 
