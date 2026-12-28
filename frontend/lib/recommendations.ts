@@ -37,7 +37,8 @@ function friendlyFeature(label: string): string | null {
   if (separator < 1) return null;
   const group = label.slice(0, separator);
   const rawValue = label.slice(separator + 1).trim();
-  if (!rawValue || rawValue === "unknown" || rawValue === "unrated") return null;
+  if (!rawValue || rawValue === "unknown" || rawValue === "unrated")
+    return null;
   const value = rawValue.replace(/_/g, " ");
 
   switch (group) {
@@ -114,10 +115,16 @@ export function friendlyReasons(
       priority: KIND_PRIORITY[reason.kind] ?? Number.MAX_SAFE_INTEGER,
       index,
     }))
-    .filter((candidate): candidate is { text: string; priority: number; index: number } =>
-      candidate.text !== null,
+    .filter(
+      (
+        candidate,
+      ): candidate is { text: string; priority: number; index: number } =>
+        candidate.text !== null,
     )
-    .sort((left, right) => left.priority - right.priority || left.index - right.index);
+    .sort(
+      (left, right) =>
+        left.priority - right.priority || left.index - right.index,
+    );
 
   const seen = new Set<string>();
   const result: string[] = [];
@@ -140,7 +147,9 @@ export type RecommendationMeta = {
   rating: number | null;
 };
 
-export function recommendationMeta(item: RecommendationItem): RecommendationMeta {
+export function recommendationMeta(
+  item: RecommendationItem,
+): RecommendationMeta {
   const metadata = item.film_metadata;
   const rawGenres = metadata.genres;
   const genres = Array.isArray(rawGenres)

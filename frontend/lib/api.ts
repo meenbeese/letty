@@ -5,7 +5,8 @@ export type UploadPayload = {
 };
 
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ?? "http://localhost:8000";
+  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ??
+  "http://localhost:8000";
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -16,7 +17,9 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!response.ok) {
-    const body = await response.json().catch(() => null) as { detail?: string } | null;
+    const body = (await response.json().catch(() => null)) as {
+      detail?: string;
+    } | null;
     throw new Error(body?.detail ?? `Request failed (${response.status})`);
   }
   return response.json() as Promise<T>;
@@ -135,7 +138,10 @@ export function createSession(): Promise<Session> {
   return requestJson<Session>("/sessions", { method: "POST" });
 }
 
-export function uploadNormalizedRows(sessionId: string, payload: UploadPayload) {
+export function uploadNormalizedRows(
+  sessionId: string,
+  payload: UploadPayload,
+) {
   return requestJson<{
     session: Session;
     counts: Record<string, number>;
@@ -202,14 +208,11 @@ export function submitFeedback(
   tmdbId: number,
   action: "seen" | "not_interested",
 ): Promise<FeedbackResponse> {
-  return requestJson<FeedbackResponse>(
-    `/sessions/${sessionId}/feedback`,
-    {
-      method: "POST",
-      body: JSON.stringify({
-        tmdb_id: tmdbId,
-        action,
-      }),
-    },
-  );
+  return requestJson<FeedbackResponse>(`/sessions/${sessionId}/feedback`, {
+    method: "POST",
+    body: JSON.stringify({
+      tmdb_id: tmdbId,
+      action,
+    }),
+  });
 }

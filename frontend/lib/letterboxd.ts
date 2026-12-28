@@ -36,7 +36,11 @@ function parseHalfStar(value: unknown): number | undefined {
   if (typeof value !== "string" && typeof value !== "number") return undefined;
   const rating = Number(String(value).trim());
   if (!Number.isFinite(rating)) return undefined;
-  if (rating < 0.5 || rating > 5 || Math.abs(rating * 2 - Math.round(rating * 2)) > 1e-9) {
+  if (
+    rating < 0.5 ||
+    rating > 5 ||
+    Math.abs(rating * 2 - Math.round(rating * 2)) > 1e-9
+  ) {
     return undefined;
   }
   return rating;
@@ -47,7 +51,9 @@ function column(row: Record<string, unknown>, names: string[]): unknown {
     const direct = row[name];
     if (direct !== undefined) return direct;
     const foldedName = name.toLowerCase();
-    const key = Object.keys(row).find((candidate) => candidate.toLowerCase() === foldedName);
+    const key = Object.keys(row).find(
+      (candidate) => candidate.toLowerCase() === foldedName,
+    );
     if (key !== undefined) return row[key];
   }
   return undefined;
@@ -112,7 +118,9 @@ export async function parseLetterboxdExport(
   };
 
   const total =
-    exportRows.ratings.length + exportRows.watched.length + exportRows.watchlist.length;
+    exportRows.ratings.length +
+    exportRows.watched.length +
+    exportRows.watchlist.length;
   if (total === 0) {
     throw new Error("No supported Letterboxd CSV rows were found.");
   }

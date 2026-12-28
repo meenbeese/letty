@@ -75,7 +75,11 @@ describe("friendlyReasons", () => {
         reason({ kind: "feature", label: "numeric:vote_average" }),
         reason({ kind: "feature", label: "genre:Horror" }),
         reason({ kind: "feature", label: "language:en" }),
-        reason({ kind: "neighbour", label: "TMDB similar from Backrooms", detail: "rated 4★" }),
+        reason({
+          kind: "neighbour",
+          label: "TMDB similar from Backrooms",
+          detail: "rated 4★",
+        }),
       ],
       10,
     );
@@ -91,9 +95,9 @@ describe("friendlyReasons", () => {
   });
 
   it("falls back gracefully when no detail can be mapped", () => {
-    expect(friendlyReasons([reason({ kind: "feature", label: "certification:R" })])).toEqual([
-      "Matches your taste from your ratings",
-    ]);
+    expect(
+      friendlyReasons([reason({ kind: "feature", label: "certification:R" })]),
+    ).toEqual(["Matches your taste from your ratings"]);
   });
 });
 

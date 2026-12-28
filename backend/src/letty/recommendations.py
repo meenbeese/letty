@@ -49,7 +49,7 @@ from letty.modeling.content import (
 from letty.modeling.hybrid import fit_hybrid_stacker
 from letty.models import Recommendation, RecommendationRun, SessionRecord, utcnow
 
-DEFAULT_TOP_N = 20
+DEFAULT_TOP_N = 50
 DEFAULT_PRIOR_STRENGTH = 20.0
 DISPLAY_PERCENT_CAP = 95
 LIKE_RATING_THRESHOLD = 3.5

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowTopRightOnSquareIcon,
   BookOpenIcon,
   ChartBarIcon,
   CodeBracketIcon,
+  Cog6ToothIcon,
   CpuChipIcon,
   FilmIcon,
   InformationCircleIcon,
@@ -38,6 +39,35 @@ function formatMetric(value: number): string {
   return value.toFixed(3);
 }
 
+type ThemePreference = "system" | "light" | "dark";
+const settingsChangeEvent = "letty-settings-change";
+
+function subscribeToSettings(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(settingsChangeEvent, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(settingsChangeEvent, onChange);
+  };
+}
+
+function readThemeSetting(): ThemePreference {
+  const stored = window.localStorage.getItem("letty-theme");
+  return stored === "light" || stored === "dark" ? stored : "system";
+}
+
+function readRecommendationCountSetting(): number {
+  const stored = Number(
+    window.localStorage.getItem("letty-recommendation-count"),
+  );
+  return [5, 10, 20, 50].includes(stored) ? stored : 10;
+}
+
+function saveSetting(key: string, value: string) {
+  window.localStorage.setItem(key, value);
+  window.dispatchEvent(new Event(settingsChangeEvent));
+}
+
 function AboutCard({ onClose }: { onClose: () => void }) {
   return (
     <aside className="about-card" aria-labelledby="about-heading">
@@ -58,8 +88,8 @@ function AboutCard({ onClose }: { onClose: () => void }) {
         </p>
         <h2 id="about-heading">Taste, calibrated.</h2>
         <p>
-          Private, explained film picks built from your Letterboxd ratings and a hybrid
-          recommendation stack.
+          Private, explained film picks built from your Letterboxd ratings and a
+          hybrid recommendation stack.
         </p>
       </div>
 
@@ -69,8 +99,8 @@ function AboutCard({ onClose }: { onClose: () => void }) {
           <div>
             <strong>Import &amp; match</strong>
             <span>
-              Browser-local ZIP parsing, TMDB matching, and manual review when titles are
-              ambiguous.
+              Browser-local ZIP parsing, TMDB matching, and manual review when
+              titles are ambiguous.
             </span>
           </div>
         </li>
@@ -79,8 +109,8 @@ function AboutCard({ onClose }: { onClose: () => void }) {
           <div>
             <strong>Hybrid model</strong>
             <span>
-              Nested-CV logistic content scoring, MovieLens SVD++ factors, and a regularised
-              stacker.
+              Nested-CV logistic content scoring, MovieLens SVD++ factors, and a
+              regularised stacker.
             </span>
           </div>
         </li>
@@ -89,7 +119,8 @@ function AboutCard({ onClose }: { onClose: () => void }) {
           <div>
             <strong>Calibrated &amp; checked</strong>
             <span>
-              Isotonic probabilities, diversity caps, and a 20% holdout backtest shown in-app.
+              Isotonic probabilities, diversity caps, and a 20% holdout backtest
+              shown in-app.
             </span>
           </div>
         </li>
@@ -97,7 +128,10 @@ function AboutCard({ onClose }: { onClose: () => void }) {
           <ShieldCheckIcon aria-hidden="true" />
           <div>
             <strong>Private by design</strong>
-            <span>Only normalised film rows reach the API; raw exports stay on your device.</span>
+            <span>
+              Only normalised film rows reach the API; raw exports stay on your
+              device.
+            </span>
           </div>
         </li>
       </ul>
@@ -153,7 +187,10 @@ function AboutCard({ onClose }: { onClose: () => void }) {
           </span>
           <span className="credit-copy">
             <strong>TMDB</strong>
-            <span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span>
+            <span>
+              This product uses the TMDB API but is not endorsed or certified by
+              TMDB.
+            </span>
           </span>
           <ArrowTopRightOnSquareIcon aria-hidden="true" />
         </a>
@@ -169,8 +206,8 @@ function AboutCard({ onClose }: { onClose: () => void }) {
           <span className="credit-copy">
             <strong>MovieLens</strong>
             <span>
-              SVD++ factors and offline benchmarks use the MovieLens Latest dataset from
-              GroupLens Research.
+              SVD++ factors and offline benchmarks use the MovieLens Latest
+              dataset from GroupLens Research.
             </span>
           </span>
           <ArrowTopRightOnSquareIcon aria-hidden="true" />
@@ -192,6 +229,11 @@ function AboutCard({ onClose }: { onClose: () => void }) {
 }
 
 export default function Home() {
+  const theme = useSyncExternalStore(
+    subscribeToSettings,
+    readThemeSetting,
+    () => "system" as ThemePreference,
+  );
   const [file, setFile] = useState<File | null>(null);
   const [parsed, setParsed] = useState<NormalizedExport | null>(null);
   const [progress, setProgress] = useState(0);
@@ -202,12 +244,46 @@ export default function Home() {
   const [unsupportedItems, setUnsupportedItems] = useState<MatchItem[]>([]);
   const [selections, setSelections] = useState<Record<number, number>>({});
   const [uploading, setUploading] = useState(false);
-  const [recommendations, setRecommendations] = useState<RecommendationItem[]>([]);
-  const [unavailablePosters, setUnavailablePosters] = useState<Record<number, true>>({});
+  const [recommendations, setRecommendations] = useState<RecommendationItem[]>(
+    [],
+  );
+  const recommendationCount = useSyncExternalStore(
+    subscribeToSettings,
+    readRecommendationCountSetting,
+    () => 10,
+  );
+  const [unavailablePosters, setUnavailablePosters] = useState<
+    Record<number, true>
+  >({});
   const [backtest, setBacktest] = useState<BacktestResponse | null>(null);
   const [backtestError, setBacktestError] = useState("");
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [scrollingPane, setScrollingPane] = useState<
+    "workflow" | "results" | null
+  >(null);
   const infoButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const scrollTimerRef = useRef<number | null>(null);
+
+  function markPaneScrolling(pane: "workflow" | "results") {
+    setScrollingPane(pane);
+    if (scrollTimerRef.current !== null) {
+      window.clearTimeout(scrollTimerRef.current);
+    }
+    scrollTimerRef.current = window.setTimeout(() => {
+      setScrollingPane(null);
+      scrollTimerRef.current = null;
+    }, 700);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current !== null) {
+        window.clearTimeout(scrollTimerRef.current);
+      }
+    };
+  }, []);
 
   function closeAbout() {
     setAboutOpen(false);
@@ -231,8 +307,38 @@ export default function Home() {
     };
   }, [aboutOpen]);
 
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSettingsOpen(false);
+        settingsButtonRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [settingsOpen]);
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const applyTheme = () => {
+      const resolved =
+        theme === "system" ? (media.matches ? "dark" : "light") : theme;
+      document.documentElement.dataset.theme = resolved;
+    };
+    applyTheme();
+    if (theme === "system") media.addEventListener("change", applyTheme);
+    return () => media.removeEventListener("change", applyTheme);
+  }, [theme]);
+
   async function handleUpload() {
     if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".zip") || file.webkitRelativePath) {
+      setError(
+        "Choose a .zip file. Folders and other file types aren’t supported.",
+      );
+      return;
+    }
     setError("");
     setParsed(null);
     setBacktest(null);
@@ -257,7 +363,9 @@ export default function Home() {
       );
       await pollUntilMatched(session.id, parsedExport.ratings.length);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not import export.");
+      setError(
+        caught instanceof Error ? caught.message : "Could not import export.",
+      );
       setStatus("");
     } finally {
       setUploading(false);
@@ -290,7 +398,9 @@ export default function Home() {
       }
       setStatus(`Matching films (${current.status})...`);
     }
-    throw new Error("Matching is taking longer than expected. Refresh this page to continue.");
+    throw new Error(
+      "Matching is taking longer than expected. Refresh this page to continue.",
+    );
   }
 
   async function handleConfirmMatches() {
@@ -320,7 +430,9 @@ export default function Home() {
         setStatus(`${response.items.length} film match(es) still need review.`);
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not confirm matches.");
+      setError(
+        caught instanceof Error ? caught.message : "Could not confirm matches.",
+      );
     }
   }
 
@@ -341,7 +453,11 @@ export default function Home() {
       }
       throw new Error("Recommendations are taking longer than expected.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not load recommendations.");
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Could not load recommendations.",
+      );
       setStatus("");
     }
   }
@@ -378,7 +494,9 @@ export default function Home() {
         ),
       );
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not save feedback.");
+      setError(
+        caught instanceof Error ? caught.message : "Could not save feedback.",
+      );
     }
   }
 
@@ -386,321 +504,503 @@ export default function Home() {
 
   return (
     <>
-      <a className="skip-link" href="#main-content">Skip to main content</a>
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
       <main className="shell" id="main-content">
-      <section className="panel">
-        <button
-          ref={infoButtonRef}
-          type="button"
-          className="info-button"
-          onClick={() => setAboutOpen(true)}
-          aria-haspopup="dialog"
-          aria-expanded={aboutOpen}
-        >
-          <InformationCircleIcon aria-hidden="true" />
-          <span>About</span>
-        </button>
-        <p className="eyebrow">Letty</p>
-        <h1>Import a Letterboxd export</h1>
-        <p className="privacy-note">On-device import · Local-first · Private by design</p>
-        <p className="lede">
-          Your ZIP is parsed on this device. Only normalized film details are sent to your
-          configured API; TMDB receives title and year searches for matching.
-        </p>
-
-        <label className="file-picker" htmlFor="letterboxd-export">
-          <span>Letterboxd ZIP</span>
-          <input
-            id="letterboxd-export"
-            type="file"
-            accept=".zip,application/zip"
-            onChange={(event) => {
-              setFile(event.target.files?.[0] ?? null);
-              setParsed(null);
-              setBacktest(null);
-              setBacktestError("");
-              setStatus("");
-              setError("");
-              setProgress(0);
-            }}
-          />
-        </label>
-
-        <div className="actions">
-          <button type="button" onClick={handleUpload} disabled={!file || uploading}>
-            Parse and upload
-          </button>
-        </div>
-
-        {progress > 0 && progress < 1 && (
-          <progress aria-label="Parsing progress" value={progress} max={1} />
-        )}
-        {parsed && (
-          <div className="threshold" aria-live="polite">
-            <strong>Data threshold</strong>
-            <span>
-              {ratingCount >= 20
-                ? `${ratingCount} ratings meet the 20-rating content threshold.`
-                : `${ratingCount} of 20 usable ratings; recommendations will remain unavailable until the threshold is met.`}
-            </span>
-            {ratingCount >= 20 && ratingCount < 30 && (
-              <span>Interactive backtesting requires 30 ratings.</span>
+        <section className="panel">
+          <div className="top-actions">
+            <button
+              ref={infoButtonRef}
+              type="button"
+              className="info-button"
+              onClick={() => {
+                setSettingsOpen(false);
+                setAboutOpen(true);
+              }}
+              aria-haspopup="dialog"
+              aria-expanded={aboutOpen}
+            >
+              <InformationCircleIcon aria-hidden="true" />
+              <span>About</span>
+            </button>
+            <button
+              ref={settingsButtonRef}
+              type="button"
+              className="settings-button"
+              onClick={() => setSettingsOpen((open) => !open)}
+              aria-expanded={settingsOpen}
+              aria-controls="settings-popover"
+            >
+              <Cog6ToothIcon aria-hidden="true" />
+              <span>Settings</span>
+            </button>
+            {settingsOpen && (
+              <div
+                className="settings-popover"
+                id="settings-popover"
+                aria-label="Settings"
+              >
+                <label htmlFor="theme-setting">Theme</label>
+                <select
+                  id="theme-setting"
+                  value={theme}
+                  onChange={(event) =>
+                    saveSetting("letty-theme", event.target.value)
+                  }
+                >
+                  <option value="system">System</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+                <label htmlFor="recommendation-count">Recommendations</label>
+                <select
+                  id="recommendation-count"
+                  value={recommendationCount}
+                  onChange={(event) =>
+                    saveSetting(
+                      "letty-recommendation-count",
+                      event.target.value,
+                    )
+                  }
+                >
+                  {[5, 10, 20, 50].map((count) => (
+                    <option key={count} value={count}>
+                      {count} films
+                    </option>
+                  ))}
+                </select>
+              </div>
             )}
           </div>
-        )}
-        {status && <p className="status" role="status" aria-live="polite" aria-atomic="true">{status}</p>}
-        {error && <p className="error" role="alert">{error}</p>}
-        {unsupportedItems.length > 0 && (
-          <details className="unsupported-summary">
-            <summary>
-              {unsupportedItems.length} unsupported title{unsupportedItems.length === 1 ? "" : "s"}{" "}
-              excluded — click to see details
-            </summary>
-            <ul>
-              {unsupportedItems.map((item) => (
-                <li key={item.film_id}>
-                  {item.title}
-                  {item.year ? ` (${item.year})` : ""}
-                  {item.rating !== null ? ` — ${item.rating}★` : ""}
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-
-        {matchItems.length > 0 && (
-          <section className="matches" aria-labelledby="match-review-heading">
-            <div className="matches-heading">
-              <div>
-                <p className="eyebrow">Manual review</p>
-                <h2 id="match-review-heading">Choose TMDB matches</h2>
-              </div>
-              <span>{matchItems.length} remaining</span>
-            </div>
-            {matchItems.map((item) => (
-              <fieldset className="match-card" key={item.film_id}>
-                <legend>
-                  {item.title}
-                  {item.year ? ` (${item.year})` : ""}
-                  {item.rating ? ` — ${item.rating}★` : ""}
-                </legend>
-                {item.candidates.map((candidate) => (
-                  <div className="candidate-option" key={candidate.tmdb_id}>
-                    <label className="candidate">
-                      <input
-                        type="radio"
-                        name={`match-${item.film_id}`}
-                        value={candidate.tmdb_id}
-                        checked={selections[item.film_id] === candidate.tmdb_id}
-                        onChange={() =>
-                          setSelections((current) => ({
-                            ...current,
-                            [item.film_id]: candidate.tmdb_id,
-                          }))
-                        }
-                      />
-                      <span className="candidate-info">
-                        <strong>
-                          {candidate.title}
-                          {candidate.year ? ` (${candidate.year})` : ""}
-                        </strong>
-                        <span className="candidate-meta">
-                          {candidate.vote_average
-                            ? `TMDB rating ${candidate.vote_average.toFixed(1)} · `
-                            : ""}
-                          ID {candidate.tmdb_id}
-                        </span>
-                      </span>
-                    </label>
-                    <a
-                      className="candidate-tmdb-link"
-                      href={`https://www.themoviedb.org/movie/${candidate.tmdb_id}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      View
-                    </a>
-                    {candidate.overview && (
-                      <p className="candidate-overview">{candidate.overview}</p>
-                    )}
-                  </div>
-                ))}
-              </fieldset>
-            ))}
-            <button
-              type="button"
-              onClick={handleConfirmMatches}
-              disabled={uploading || Object.keys(selections).length === 0}
+          <div className="workspace">
+            <section
+              className={`workflow${scrollingPane === "workflow" ? " is-scrolling" : ""}`}
+              onScroll={() => markPaneScrolling("workflow")}
+              aria-labelledby="import-heading"
             >
-              Confirm selected matches
-            </button>
-          </section>
-        )}
+              <p className="eyebrow">Letty</p>
+              <h1 id="import-heading">Import a Letterboxd export</h1>
+              <p className="privacy-note">
+                On-device import · Local-first · Private by design
+              </p>
+              <p className="lede">
+                Your ZIP is parsed on this device. Only normalized film details
+                are sent to your configured API; TMDB receives title and year
+                searches for matching.
+              </p>
 
-        {backtestError && !backtest && (
-          <p className="backtest-note" role="status">{backtestError}</p>
-        )}
-        {backtest && (
-          <section className="backtest" aria-labelledby="backtest-heading">
-            <div className="matches-heading">
-              <div>
-                <p className="eyebrow">In-app backtest</p>
-                <h2 id="backtest-heading">Held-out evaluation</h2>
-              </div>
-              <span>
-                {backtest.counts.test_ratings} of {backtest.counts.total_ratings} ratings hidden
-              </span>
-            </div>
-            <p className="backtest-note">
-              A stratified {Math.round(backtest.config.holdout_fraction * 100)}% holdout
-              ({backtest.counts.test_positives} positive, {backtest.counts.test_negatives} negative)
-              was hidden from the calibrated content model, which trained on the other{" "}
-              {backtest.counts.train_ratings} ratings. Ranking metrics reward ordering at least
-              3.5★ films higher; Brier and ECE measure probability calibration (lower is better).
-              These metrics reflect only films in your rated history, not unrated or future viewing.
-            </p>
-            <dl className="backtest-metrics">
-              <div>
-                <dt>NDCG@10</dt>
-                <dd>{formatMetric(backtest.metrics.ndcg_at_10)}</dd>
-              </div>
-              <div>
-                <dt>Recall@20</dt>
-                <dd>{formatMetric(backtest.metrics.recall_at_20)}</dd>
-              </div>
-              <div>
-                <dt>Brier</dt>
-                <dd>{formatMetric(backtest.metrics.brier)}</dd>
-              </div>
-              <div>
-                <dt>ECE</dt>
-                <dd>{formatMetric(backtest.metrics.ece)}</dd>
-              </div>
-            </dl>
-          </section>
-        )}
+              <label className="file-picker" htmlFor="letterboxd-export">
+                <span>Letterboxd ZIP</span>
+                <input
+                  id="letterboxd-export"
+                  type="file"
+                  accept=".zip"
+                  onChange={(event) => {
+                    setParsed(null);
+                    setBacktest(null);
+                    setBacktestError("");
+                    setStatus("");
+                    setError("");
+                    setProgress(0);
+                    const selected = event.target.files?.[0] ?? null;
+                    if (
+                      selected &&
+                      (!selected.name.toLowerCase().endsWith(".zip") ||
+                        selected.webkitRelativePath)
+                    ) {
+                      setFile(null);
+                      setError(
+                        "Choose a .zip file. Folders and other file types aren’t supported.",
+                      );
+                      event.currentTarget.value = "";
+                      return;
+                    }
+                    setFile(selected);
+                  }}
+                />
+              </label>
 
-        {recommendations.length > 0 && (
-          <section className="recommendations" aria-labelledby="recommendations-heading">
-            <div className="matches-heading">
-              <div>
-                <p className="eyebrow">Top matches</p>
-                <h2 id="recommendations-heading">Recommendations</h2>
+              <div className="actions">
+                <button
+                  type="button"
+                  onClick={handleUpload}
+                  disabled={!file || uploading}
+                >
+                  Parse and upload
+                </button>
               </div>
-              <span>{recommendations.length} films</span>
-            </div>
-            <div className="recommendation-grid">
-              {recommendations.map((item) => {
-                const posterPath =
-                  typeof item.film_metadata.poster_path === "string"
-                    ? item.film_metadata.poster_path
-                    : null;
-                const tmdbUrl =
-                  typeof item.film_metadata.tmdb_url === "string"
-                    ? item.film_metadata.tmdb_url
-                    : `https://www.themoviedb.org/movie/${item.tmdb_id}`;
-                const meta = recommendationMeta(item);
-                const reasons = friendlyReasons(item.reasons);
-                const interval =
-                  item.confidence_low !== null && item.confidence_high !== null
-                    ? `${Math.round(item.confidence_low * 100)}–${Math.round(item.confidence_high * 100)}%`
-                    : null;
-                const matchTitle = `Estimated chance you'll rate this 3.5★ or higher${
-                  interval ? ` (typical range ${interval})` : ""
-                }`;
-                return (
-                  <article className="recommendation-card" key={item.tmdb_id}>
-                    <div className="poster-frame">
-                      {posterPath && !unavailablePosters[item.tmdb_id] ? (
-                        // TMDB poster assets are external and attributed in the about panel.
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={`https://image.tmdb.org/t/p/w342${posterPath}`}
-                          alt={`Poster for ${item.title}`}
-                          className="poster"
-                          onError={() =>
-                            setUnavailablePosters((current) => ({
-                              ...current,
-                              [item.tmdb_id]: true,
-                            }))
-                          }
-                        />
-                      ) : (
-                        <div className="poster poster-placeholder" aria-hidden="true">
-                          {item.title.slice(0, 1)}
-                        </div>
-                      )}
-                      <span className="rank-badge">#{item.position}</span>
-                      <span className="match-badge" title={matchTitle}>
-                        <strong>{item.display_percent}%</strong> match
-                      </span>
+
+              {progress > 0 && progress < 1 && (
+                <progress
+                  aria-label="Parsing progress"
+                  value={progress}
+                  max={1}
+                />
+              )}
+              {parsed && (
+                <div className="threshold" aria-live="polite">
+                  <strong>Data threshold</strong>
+                  <span>
+                    {ratingCount >= 20
+                      ? `${ratingCount} ratings meet the 20-rating content threshold.`
+                      : `${ratingCount} of 20 usable ratings; recommendations will remain unavailable until the threshold is met.`}
+                  </span>
+                  {ratingCount >= 20 && ratingCount < 30 && (
+                    <span>Interactive backtesting requires 30 ratings.</span>
+                  )}
+                </div>
+              )}
+              {status && (
+                <p
+                  className="status"
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                >
+                  {status}
+                </p>
+              )}
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
+              {unsupportedItems.length > 0 && (
+                <details className="unsupported-summary">
+                  <summary>
+                    {unsupportedItems.length} unsupported title
+                    {unsupportedItems.length === 1 ? "" : "s"} excluded — click
+                    to see details
+                  </summary>
+                  <ul>
+                    {unsupportedItems.map((item) => (
+                      <li key={item.film_id}>
+                        {item.title}
+                        {item.year ? ` (${item.year})` : ""}
+                        {item.rating !== null ? ` — ${item.rating}★` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </section>
+
+            <div
+              className={`results-column${scrollingPane === "results" ? " is-scrolling" : ""}`}
+              onScroll={() => markPaneScrolling("results")}
+            >
+              {matchItems.length > 0 && (
+                <section
+                  className="matches"
+                  aria-labelledby="match-review-heading"
+                >
+                  <div className="matches-heading">
+                    <div>
+                      <p className="eyebrow">Manual review</p>
+                      <h2 id="match-review-heading">Choose TMDB matches</h2>
                     </div>
-                    <div className="recommendation-copy">
-                      <div className="recommendation-title">
-                        <h3>{item.title}</h3>
-                        {item.year && <span>{item.year}</span>}
-                      </div>
-                      {(meta.genres.length > 0 ||
-                        meta.runtime !== null ||
-                        meta.rating !== null) && (
-                        <div className="recommendation-meta">
-                          {meta.rating !== null && (
-                            <span className="rating-chip">★ {meta.rating.toFixed(1)}</span>
-                          )}
-                          {meta.runtime !== null && (
-                            <span>{formatRuntime(meta.runtime)}</span>
-                          )}
-                          {meta.genres.slice(0, 2).map((genre) => (
-                            <span key={genre}>{genre}</span>
-                          ))}
-                        </div>
-                      )}
-                      {reasons.length > 0 && (
-                        <ul className="match-reasons" aria-label="Why this was recommended">
-                          {reasons.map((reason, index) => (
-                            <li key={`${item.tmdb_id}-${index}`}>
-                              <SparklesIcon aria-hidden="true" />
-                              <span>{reason}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      <div className="recommendation-actions">
-                        <div className="feedback">
-                          <button
-                            type="button"
-                            onClick={() => handleFeedback(item.tmdb_id, "seen")}
-                            disabled={item.feedback === "seen"}
-                          >
-                            {item.feedback === "seen" ? "Marked seen" : "Seen"}
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary-action"
-                            onClick={() => handleFeedback(item.tmdb_id, "not_interested")}
-                            disabled={item.feedback === "not_interested"}
-                          >
-                            Not interested
-                          </button>
-                        </div>
-                        <a
-                          className="tmdb-link"
-                          href={tmdbUrl}
-                          target="_blank"
-                          rel="noreferrer"
+                    <span>{matchItems.length} remaining</span>
+                  </div>
+                  {matchItems.map((item) => (
+                    <fieldset className="match-card" key={item.film_id}>
+                      <legend>
+                        {item.title}
+                        {item.year ? ` (${item.year})` : ""}
+                        {item.rating ? ` — ${item.rating}★` : ""}
+                      </legend>
+                      {item.candidates.map((candidate) => (
+                        <div
+                          className="candidate-option"
+                          key={candidate.tmdb_id}
                         >
-                          View on TMDB
-                          <ArrowTopRightOnSquareIcon aria-hidden="true" />
-                        </a>
-                      </div>
+                          <label className="candidate">
+                            <input
+                              type="radio"
+                              name={`match-${item.film_id}`}
+                              value={candidate.tmdb_id}
+                              checked={
+                                selections[item.film_id] === candidate.tmdb_id
+                              }
+                              onChange={() =>
+                                setSelections((current) => ({
+                                  ...current,
+                                  [item.film_id]: candidate.tmdb_id,
+                                }))
+                              }
+                            />
+                            <span className="candidate-info">
+                              <strong>
+                                {candidate.title}
+                                {candidate.year ? ` (${candidate.year})` : ""}
+                              </strong>
+                              <span className="candidate-meta">
+                                {candidate.vote_average
+                                  ? `TMDB rating ${candidate.vote_average.toFixed(1)} · `
+                                  : ""}
+                                ID {candidate.tmdb_id}
+                              </span>
+                            </span>
+                          </label>
+                          <a
+                            className="candidate-tmdb-link"
+                            href={`https://www.themoviedb.org/movie/${candidate.tmdb_id}`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            View
+                          </a>
+                          {candidate.overview && (
+                            <p className="candidate-overview">
+                              {candidate.overview}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </fieldset>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={handleConfirmMatches}
+                    disabled={uploading || Object.keys(selections).length === 0}
+                  >
+                    Confirm selected matches
+                  </button>
+                </section>
+              )}
+
+              {recommendations.length > 0 && (
+                <section
+                  className="recommendations"
+                  aria-labelledby="recommendations-heading"
+                >
+                  <div className="matches-heading">
+                    <div>
+                      <p className="eyebrow">Top matches</p>
+                      <h2 id="recommendations-heading">Recommendations</h2>
                     </div>
-                  </article>
-                );
-              })}
+                  </div>
+                  <div className="recommendation-grid">
+                    {recommendations
+                      .slice(0, recommendationCount)
+                      .map((item) => {
+                        const posterPath =
+                          typeof item.film_metadata.poster_path === "string"
+                            ? item.film_metadata.poster_path
+                            : null;
+                        const tmdbUrl =
+                          typeof item.film_metadata.tmdb_url === "string"
+                            ? item.film_metadata.tmdb_url
+                            : `https://www.themoviedb.org/movie/${item.tmdb_id}`;
+                        const meta = recommendationMeta(item);
+                        const reasons = friendlyReasons(item.reasons);
+                        const interval =
+                          item.confidence_low !== null &&
+                          item.confidence_high !== null
+                            ? `${Math.round(item.confidence_low * 100)}–${Math.round(item.confidence_high * 100)}%`
+                            : null;
+                        const matchTitle = `Estimated chance you'll rate this 3.5★ or higher${
+                          interval ? ` (typical range ${interval})` : ""
+                        }`;
+                        return (
+                          <article
+                            className="recommendation-card"
+                            key={item.tmdb_id}
+                          >
+                            <div className="poster-frame">
+                              {posterPath &&
+                              !unavailablePosters[item.tmdb_id] ? (
+                                // TMDB poster assets are external and attributed in the about panel.
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={`https://image.tmdb.org/t/p/w342${posterPath}`}
+                                  alt={`Poster for ${item.title}`}
+                                  className="poster"
+                                  onError={() =>
+                                    setUnavailablePosters((current) => ({
+                                      ...current,
+                                      [item.tmdb_id]: true,
+                                    }))
+                                  }
+                                />
+                              ) : (
+                                <div
+                                  className="poster poster-placeholder"
+                                  aria-hidden="true"
+                                >
+                                  {item.title.slice(0, 1)}
+                                </div>
+                              )}
+                              <span className="rank-badge">
+                                #{item.position}
+                              </span>
+                              <span className="match-badge" title={matchTitle}>
+                                <strong>{item.display_percent}%</strong> match
+                              </span>
+                            </div>
+                            <div className="recommendation-copy">
+                              <div className="recommendation-title">
+                                <h3>{item.title}</h3>
+                                {item.year && <span>{item.year}</span>}
+                              </div>
+                              {(meta.genres.length > 0 ||
+                                meta.runtime !== null ||
+                                meta.rating !== null) && (
+                                <div className="recommendation-meta">
+                                  {meta.rating !== null && (
+                                    <span className="rating-chip">
+                                      ★ {meta.rating.toFixed(1)}
+                                    </span>
+                                  )}
+                                  {meta.runtime !== null && (
+                                    <span>{formatRuntime(meta.runtime)}</span>
+                                  )}
+                                  {meta.genres.slice(0, 2).map((genre) => (
+                                    <span key={genre}>{genre}</span>
+                                  ))}
+                                </div>
+                              )}
+                              {reasons.length > 0 && (
+                                <ul
+                                  className="match-reasons"
+                                  aria-label="Why this was recommended"
+                                >
+                                  {reasons.map((reason, index) => (
+                                    <li key={`${item.tmdb_id}-${index}`}>
+                                      <SparklesIcon aria-hidden="true" />
+                                      <span>{reason}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                              <div className="recommendation-actions">
+                                <div className="feedback">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleFeedback(item.tmdb_id, "seen")
+                                    }
+                                    disabled={item.feedback === "seen"}
+                                  >
+                                    {item.feedback === "seen"
+                                      ? "Marked seen"
+                                      : "Seen"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="secondary-action"
+                                    onClick={() =>
+                                      handleFeedback(
+                                        item.tmdb_id,
+                                        "not_interested",
+                                      )
+                                    }
+                                    disabled={
+                                      item.feedback === "not_interested"
+                                    }
+                                  >
+                                    Not interested
+                                  </button>
+                                </div>
+                                <a
+                                  className="tmdb-link"
+                                  href={tmdbUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  View on TMDB
+                                  <ArrowTopRightOnSquareIcon aria-hidden="true" />
+                                </a>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                  </div>
+                </section>
+              )}
+              {backtestError && !backtest && (
+                <p className="backtest-note" role="status">
+                  {backtestError}
+                </p>
+              )}
+              {backtest && (
+                <section
+                  className="backtest"
+                  aria-labelledby="backtest-heading"
+                >
+                  <div className="matches-heading">
+                    <div>
+                      <p className="eyebrow">In-app backtest</p>
+                      <h2 id="backtest-heading">Held-out evaluation</h2>
+                    </div>
+                    <span>
+                      {backtest.counts.test_ratings} of{" "}
+                      {backtest.counts.total_ratings} ratings hidden
+                    </span>
+                  </div>
+                  <p className="backtest-note">
+                    A stratified{" "}
+                    {Math.round(backtest.config.holdout_fraction * 100)}%
+                    holdout ({backtest.counts.test_positives} positive,{" "}
+                    {backtest.counts.test_negatives} negative) was hidden from
+                    the calibrated content model, which trained on the other{" "}
+                    {backtest.counts.train_ratings} ratings. Ranking metrics
+                    reward ordering at least 3.5★ films higher; Brier and ECE
+                    measure probability calibration (lower is better). These
+                    metrics reflect only films in your rated history, not
+                    unrated or future viewing.
+                  </p>
+                  <dl className="backtest-metrics">
+                    <div>
+                      <dt>NDCG@10</dt>
+                      <dd>{formatMetric(backtest.metrics.ndcg_at_10)}</dd>
+                    </div>
+                    <div>
+                      <dt>Recall@20</dt>
+                      <dd>{formatMetric(backtest.metrics.recall_at_20)}</dd>
+                    </div>
+                    <div>
+                      <dt>Brier</dt>
+                      <dd>{formatMetric(backtest.metrics.brier)}</dd>
+                    </div>
+                    <div>
+                      <dt>ECE</dt>
+                      <dd>{formatMetric(backtest.metrics.ece)}</dd>
+                    </div>
+                  </dl>
+                </section>
+              )}
+              {!matchItems.length && !backtest && !recommendations.length && (
+                <section
+                  className="results-empty"
+                  aria-label="Recommendations preview"
+                >
+                  <div className="empty-art" aria-hidden="true">
+                    <FilmIcon />
+                  </div>
+                  <p className="eyebrow">Your next watch, considered</p>
+                  <h2>Good taste deserves a good shortlist.</h2>
+                  <p>
+                    Import your Letterboxd ratings to see personal picks, why
+                    they fit, and how well the model predicts your taste.
+                  </p>
+                  <div className="empty-steps">
+                    <span>
+                      <b>01</b> Import your ZIP
+                    </span>
+                    <span>
+                      <b>02</b> Review matches
+                    </span>
+                    <span>
+                      <b>03</b> Explore picks
+                    </span>
+                  </div>
+                </section>
+              )}
             </div>
-          </section>
-        )}
-      </section>
+          </div>
+        </section>
       </main>
       {aboutOpen && (
         <div
