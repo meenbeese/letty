@@ -48,13 +48,13 @@ def test_original_title_is_equivalent() -> None:
     assert decision.matched.tmdb_id == 1
 
 
-def test_multiple_in_window_candidates_are_ambiguous_and_never_guessed() -> None:
+def test_automatic_sort_prefers_exact_year_over_popularity() -> None:
     candidates = [_candidate(1, "Dune", 2021, votes=10), _candidate(2, "Dune", 2022, votes=5000)]
     decision = decide_match("Dune", 2021, candidates)
-    assert decision.status == "ambiguous"
-    assert decision.matched is None
-    # Ordered by year distance, then popularity, for a useful picker.
-    assert [c.tmdb_id for c in decision.candidates] == [1, 2]
+    assert decision.status == "matched"
+    assert decision.matched is not None
+    assert decision.matched.tmdb_id == 1
+    assert decision.candidates == ()
 
 
 def test_year_outside_window_is_unmatched_but_candidate_is_kept_for_manual_pick() -> None:

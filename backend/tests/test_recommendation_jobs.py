@@ -324,8 +324,8 @@ def test_rq_mode_enqueues_scoring_job_and_worker_completes_idempotently(
     ready_body = ready.json()
     assert ready_body["status"] == "ready"
     assert ready_body["run_id"] == run_id
-    assert len(ready_body["items"]) == 20
-    assert [item["position"] for item in ready_body["items"]] == list(range(1, 21))
+    assert len(ready_body["items"]) == 29
+    assert [item["position"] for item in ready_body["items"]] == list(range(1, 30))
 
     retried_run_id = jobs.recommend_session_job(
         session_id,
@@ -338,7 +338,7 @@ def test_rq_mode_enqueues_scoring_job_and_worker_completes_idempotently(
     assert status == "ready"
     assert error is None
     assert len(runs) == 1
-    assert len(runs[0].recommendations) == 20
+    assert len(runs[0].recommendations) == 29
 
 
 def test_rq_enqueue_failure_marks_session_failed(
@@ -701,7 +701,7 @@ def test_real_redis_rq_worker_processes_recommendation_job(
         assert status == "ready"
         assert error is None
         assert len(runs) == 1
-        assert len(runs[0].recommendations) == 20
+        assert len(runs[0].recommendations) == 29
     finally:
         connection.flushdb()
         connection.close()

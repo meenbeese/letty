@@ -1,7 +1,6 @@
 export type UploadPayload = {
   ratings: Array<{ title: string; year?: number; rating: number }>;
   watched: Array<{ title: string; year?: number }>;
-  watchlist: Array<{ title: string; year?: number }>;
 };
 
 const API_BASE_URL =

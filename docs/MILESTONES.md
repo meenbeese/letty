@@ -18,7 +18,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 **Outcome:** A parsed Letterboxd export can be uploaded, matched against TMDB, reviewed, and corrected without storing raw ZIP data.
 
 - [x] Anonymous session creation and persistence
-- [x] Normalised rating/watched/watchlist upload and merge rules
+- [x] Normalised rating/watched upload and merge rules; watchlist stays in the browser
 - [x] Strict TMDB matcher: unique title + year (±1), original title, never guess
 - [x] Ambiguous/unmatched review queue with candidate snapshots
 - [x] Manual match confirmation endpoint (validated against stored candidates only)

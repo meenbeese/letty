@@ -30,7 +30,7 @@ def test_health_and_anonymous_session(client: TestClient) -> None:
     assert client.get("/sessions/does-not-exist").status_code == 404
 
 
-def test_upload_merges_rows_and_routes_ambiguous_and_unmatched_to_review(
+def test_upload_merges_rows_and_automatically_resolves_confident_matches(
     client: TestClient, tmdb: Any
 ) -> None:
     session_id = _new_session(client)
@@ -45,40 +45,33 @@ def test_upload_merges_rows_and_routes_ambiguous_and_unmatched_to_review(
         "watched": [
             {"title": "Inception", "year": 2010},
         ],
-        "watchlist": [
-            {"title": "Arrival", "year": 2016},
-            {"title": "Dune", "year": 2021},
-        ],
     }
     response = _upload(client, session_id, payload)
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["completed"] is True
-    assert body["session"]["status"] == "needs_review"
+    assert body["session"]["status"] == "matched"
     assert body["counts"] == {
-        "total": 6,
+        "total": 5,
         "rated": 5,
         "seen": 5,
         "matched": 4,
         "ignored": 1,
-        "ambiguous": 1,
+        "ambiguous": 0,
         "unmatched": 0,
         "pending": 0,
-        "needs_review": 1,
+        "needs_review": 0,
     }
-    # Inception + watched duplicate collapse to one search; Arrival is matched from watchlist.
+    # Inception + watched duplicate collapse to one search.
     called_titles = [call[0] for call in tmdb.calls]
     assert called_titles.count("Inception") == 1
-    assert "Arrival" in called_titles
+    assert "Arrival" not in called_titles
     assert called_titles.count("Dune") == 1
 
     review = client.get(f"/sessions/{session_id}/matches")
     assert review.status_code == 200
     review_body = review.json()
-    items = review_body["items"]
-    assert [(item["title"], item["status"]) for item in items] == [("Dune", "ambiguous")]
-    dune = items[0]
-    assert [c["tmdb_id"] for c in dune["candidates"]] == [438631, 999001]
+    assert review_body["items"] == []
     unsupported = review_body["unsupported_items"]
     assert len(unsupported) == 1
     assert unsupported[0]["title"] == "The Queen's Gambit"
@@ -88,7 +81,12 @@ def test_upload_merges_rows_and_routes_ambiguous_and_unmatched_to_review(
     assert unsupported[0]["candidates"] == []
 
 
-def test_manual_correction_flow_and_validation(client: TestClient) -> None:
+def test_manual_correction_flow_and_validation(client: TestClient, tmdb: Any) -> None:
+    # Keep Dune ambiguous so this test covers the optional manual review path.
+    tmdb.catalog["dune"] = [
+        TmdbCandidate(tmdb_id=438631, title="Dune", year=2021, vote_count=500),
+        TmdbCandidate(tmdb_id=999001, title="Dune", year=2021, vote_count=500),
+    ]
     session_id = _new_session(client)
     response = _upload(
         client,
@@ -184,9 +182,15 @@ def test_rows_resolving_to_same_tmdb_id_are_merged(
     assert body["counts"]["matched"] == 1
 
 
-def test_manual_corrections_that_collide_on_tmdb_id_merge(client: TestClient) -> None:
+def test_manual_corrections_that_collide_on_tmdb_id_merge(
+    client: TestClient, tmdb: Any
+) -> None:
     session_id = _new_session(client)
-    # Both titles are ambiguous between the same two candidates.
+    tmdb.catalog["dune"] = [
+        TmdbCandidate(tmdb_id=438631, title="Dune", year=2021, vote_count=100),
+        TmdbCandidate(tmdb_id=999001, title="Dune", year=2021, vote_count=100),
+    ]
+    # Equal candidate evidence leaves both rows for optional manual review.
     upload = _upload(
         client,
         session_id,

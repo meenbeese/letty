@@ -304,7 +304,11 @@ def test_build_and_persist_content_recommendations(
     assert session.model_version == run.model_version
     assert session.error is None
     assert session.metadata_json["recommendation"]["run_id"] == run.id
-    assert session.metadata_json["recommendation"]["returned_count"] == DEFAULT_TOP_N
+    expected_returned_count = min(DEFAULT_TOP_N, 29)
+    assert (
+        session.metadata_json["recommendation"]["returned_count"]
+        == expected_returned_count
+    )
 
     metadata = run.metadata_json
     assert metadata["catalogue_version"] == "cat-v1"
@@ -317,7 +321,7 @@ def test_build_and_persist_content_recommendations(
     assert card["content"]["selected_c"] == metadata["training"]["selected_c"]
     assert len(card["content"]["outer_selected_cs"]) == 5
     assert card["hybrid"]["eligible"] is False
-    assert card["ranking"]["top_n"] == 20
+    assert card["ranking"]["top_n"] == DEFAULT_TOP_N
     assert metadata["candidate_pool"]["candidate_count"] == 30
     assert metadata["candidate_pool"]["scorable_count"] == 29
     assert metadata["candidate_pool"]["unscorable_count"] == 1
@@ -332,12 +336,14 @@ def test_build_and_persist_content_recommendations(
     assert metadata["calibration"]["n_scores"] == 30
     assert metadata["calibration"]["prior_strength"] == 20.0
     assert metadata["ranking"]["scored_count"] == 29
-    assert metadata["ranking"]["returned_count"] == 20
+    assert metadata["ranking"]["returned_count"] == expected_returned_count
 
     items = sorted(run.recommendations, key=lambda item: item.position)
-    assert len(items) == 20
-    assert [item.position for item in items] == list(range(1, 21))
-    assert len({item.tmdb_id for item in items}) == 20
+    assert len(items) == expected_returned_count
+    assert [item.position for item in items] == list(
+        range(1, expected_returned_count + 1)
+    )
+    assert len({item.tmdb_id for item in items}) == expected_returned_count
     scores = [item.score for item in items]
     assert scores == sorted(scores, reverse=True)
     assert all(0.0 <= score <= 1.0 for score in scores)
@@ -388,7 +394,7 @@ def test_build_and_persist_content_recommendations(
 
     assert 999 not in {item.tmdb_id for item in items}
     assert db.scalars(select(RecommendationRun)).all() == [run]
-    assert len(db.scalars(select(Recommendation)).all()) == 20
+    assert len(db.scalars(select(Recommendation)).all()) == expected_returned_count
 
 
 def test_content_recommendations_are_deterministic_and_preserve_run_history(

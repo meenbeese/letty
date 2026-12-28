@@ -20,6 +20,7 @@ import {
   submitFeedback,
   uploadNormalizedRows,
   type BacktestResponse,
+  type MatchCandidate,
   type MatchItem,
   type RecommendationItem,
   type Session,
@@ -35,9 +36,54 @@ function formatMetric(value: number): string {
   return value.toFixed(3);
 }
 
+function candidateMatchScore(
+  item: Pick<MatchItem, "year">,
+  candidate: MatchCandidate,
+): number {
+  let score = 4;
+  if (item.year !== null) {
+    if (candidate.year === null) {
+      score += 0;
+    } else {
+      const distance = Math.abs(candidate.year - item.year);
+      if (distance === 0) score += 80;
+      else if (distance === 1) score += 30;
+      else score -= Math.min(40, 15 + 6 * (distance - 2));
+    }
+  }
+  if (candidate.vote_average !== null && candidate.vote_average > 0) {
+    score += 2.5 * candidate.vote_average;
+  }
+  if (candidate.vote_count !== null && candidate.vote_count > 0) {
+    score += Math.min(20, 4 * Math.log10(candidate.vote_count + 1));
+  }
+  const overviewLength = candidate.overview?.trim().length ?? 0;
+  if (overviewLength >= 80) score += 4;
+  else if (overviewLength > 0) score += 2;
+  if (candidate.poster_path) score += 1;
+  return score;
+}
+
+function bestMatchCandidate(item: MatchItem): MatchCandidate | undefined {
+  return [...item.candidates].sort((a, b) => {
+    const scoreDifference =
+      candidateMatchScore(item, b) - candidateMatchScore(item, a);
+    if (scoreDifference !== 0) return scoreDifference;
+    const yearDistance = (candidate: MatchCandidate) =>
+      item.year !== null && candidate.year !== null
+        ? Math.abs(candidate.year - item.year)
+        : 999;
+    const yearDifference = yearDistance(a) - yearDistance(b);
+    if (yearDifference !== 0) return yearDifference;
+    return (b.vote_count ?? 0) - (a.vote_count ?? 0) || a.tmdb_id - b.tmdb_id;
+  })[0];
+}
+
 type ThemePreference = "system" | "light" | "dark";
 const settingsChangeEvent = "letty-settings-change";
 const eyebrowClass = "mb-4 text-sm font-medium text-muted";
+const tmdbAttribution =
+  "This product uses the TMDB API but is not endorsed or certified by TMDB.";
 const buttonClass =
   "inline-flex min-h-11 items-center justify-center rounded-lg border border-accent bg-accent px-5 py-2.5 text-sm font-medium text-white transition-colors duration-150 hover:border-accent-dark hover:bg-accent-dark active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 dark:text-[#121411] dark:hover:border-[#a3c9aa] dark:hover:bg-[#a3c9aa]";
 
@@ -135,9 +181,9 @@ function AboutCard({ onClose }: { onClose: () => void }) {
         </li>
       </ul>
 
-      <p className="mt-5 mb-0 border-t border-line pt-4 text-xs leading-5 text-muted sm:col-span-2">
+      <div className="mt-5 flex min-h-12 items-center border-t border-line pt-4 text-xs leading-5 text-muted sm:col-span-2">
         Next.js · FastAPI · scikit-learn · NumPy · SciPy · Redis/RQ · SQLAlchemy
-      </p>
+      </div>
 
       <div className="mt-0 grid gap-1 border-t border-line pt-3 sm:col-span-2 sm:grid-cols-2 sm:gap-x-4 sm:gap-y-1">
         <a
@@ -147,7 +193,6 @@ function AboutCard({ onClose }: { onClose: () => void }) {
           rel="noreferrer"
         >
           <span className="grid size-8 place-items-center">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/letterboxd-logo.svg"
               alt=""
@@ -175,7 +220,6 @@ function AboutCard({ onClose }: { onClose: () => void }) {
         >
           <span className="grid size-8 place-items-center">
             {/* Official TMDB logo; keep it less prominent than the Letty wordmark. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/tmdb-logo.svg"
               alt="TMDB"
@@ -187,8 +231,7 @@ function AboutCard({ onClose }: { onClose: () => void }) {
           <span className="grid min-w-0 gap-1">
             <strong className="text-sm font-medium">TMDB</strong>
             <span className="text-xs leading-5 text-muted">
-              This product uses the TMDB API but is not endorsed or certified by
-              TMDB.
+              {tmdbAttribution}
             </span>
           </span>
           <ArrowTopRightOnSquareIcon
@@ -251,6 +294,7 @@ export default function Home() {
   const [matchItems, setMatchItems] = useState<MatchItem[]>([]);
   const [unsupportedItems, setUnsupportedItems] = useState<MatchItem[]>([]);
   const [selections, setSelections] = useState<Record<number, number>>({});
+  const [manualReviewOpen, setManualReviewOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [recommendations, setRecommendations] = useState<RecommendationItem[]>(
     [],
@@ -366,7 +410,10 @@ export default function Home() {
       setRecommendations([]);
       setRecommendationsReady(false);
       setStatus("Uploading normalized rows...");
-      const result = await uploadNormalizedRows(session.id, parsedExport);
+      const result = await uploadNormalizedRows(session.id, {
+        ratings: parsedExport.ratings,
+        watched: parsedExport.watched,
+      });
       setSession(result.session);
       setStatus(
         `Uploaded ${result.counts.rated ?? parsedExport.ratings.length} ratings and ${result.counts.seen ?? parsedExport.watched.length} watched rows.`,
@@ -392,7 +439,10 @@ export default function Home() {
         setMatchItems(response.items);
         setUnsupportedItems(response.unsupported_items);
         setSelections({});
-        setStatus(`${response.items.length} film match(es) need review.`);
+        setManualReviewOpen(false);
+        setStatus(
+          `${response.items.length} titles need a match. Use automatic matching or review manually.`,
+        );
         return;
       }
       if (current.status === "matched" || current.status === "ready") {
@@ -413,37 +463,65 @@ export default function Home() {
     );
   }
 
-  async function handleConfirmMatches() {
+  async function applyMatchCorrections(
+    corrections: Array<{ film_id: number; tmdb_id: number }>,
+    source: "automatic" | "manual",
+  ) {
     if (!session) return;
-    const corrections = matchItems
-      .filter((item) => selections[item.film_id] !== undefined)
-      .map((item) => ({
-        film_id: item.film_id,
-        tmdb_id: selections[item.film_id],
-      }));
     if (corrections.length === 0) {
-      setError("Choose at least one TMDB match.");
+      setError(
+        source === "automatic"
+          ? "No TMDB candidates are available to auto-match. Review these films manually."
+          : "Choose at least one TMDB match.",
+      );
       return;
     }
     setError("");
-    setStatus("Applying manual matches...");
+    setStatus(
+      source === "automatic"
+        ? `Applying ${corrections.length} automatic matches...`
+        : "Applying manual matches...",
+    );
     try {
       const response = await confirmMatches(session.id, corrections);
       setSession(response.session);
       setMatchItems(response.items);
       setUnsupportedItems(response.unsupported_items);
       setSelections({});
+      setManualReviewOpen(false);
       if (response.items.length === 0) {
         await loadRecommendations(session.id);
         await loadBacktest(session.id, ratingCount);
       } else {
-        setStatus(`${response.items.length} film match(es) still need review.`);
+        setStatus(
+          `${corrections.length} matched. ${response.items.length} film(s) still need review.`,
+        );
       }
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "Could not confirm matches.",
       );
     }
+  }
+
+  async function handleConfirmMatches() {
+    const corrections = matchItems
+      .filter((item) => selections[item.film_id] !== undefined)
+      .map((item) => ({
+        film_id: item.film_id,
+        tmdb_id: selections[item.film_id],
+      }));
+    await applyMatchCorrections(corrections, "manual");
+  }
+
+  async function handleAutoMatch() {
+    const corrections = matchItems.flatMap((item) => {
+      const candidate = bestMatchCandidate(item);
+      return candidate
+        ? [{ film_id: item.film_id, tmdb_id: candidate.tmdb_id }]
+        : [];
+    });
+    await applyMatchCorrections(corrections, "automatic");
   }
 
   async function loadRecommendations(sessionId: string) {
@@ -519,6 +597,9 @@ export default function Home() {
   }
 
   const ratingCount = parsed?.ratings.length ?? 0;
+  const autoMatchableCount = matchItems.filter(
+    (item) => item.candidates.length > 0,
+  ).length;
 
   return (
     <>
@@ -732,8 +813,7 @@ export default function Home() {
                 <details className="unsupported-summary mt-6 rounded-xl border border-line bg-surface p-4 text-sm leading-6 text-muted">
                   <summary className="cursor-pointer text-sm font-medium text-ink">
                     {unsupportedItems.length} unsupported title
-                    {unsupportedItems.length === 1 ? "" : "s"} excluded — click
-                    to see details
+                    {unsupportedItems.length === 1 ? "" : "s"} excluded
                   </summary>
                   <ul className="mb-0 pl-5">
                     {unsupportedItems.map((item) => (
@@ -757,89 +837,130 @@ export default function Home() {
                   className="matches mt-6 grid gap-4 rounded-xl border border-line bg-surface p-5"
                   aria-labelledby="match-review-heading"
                 >
-                  <div className="matches-heading mb-1 flex items-end justify-between gap-4 max-[420px]:items-start max-[420px]:flex-col">
-                    <div>
-                      <p className={`${eyebrowClass} mb-2`}>Manual review</p>
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <p className={`${eyebrowClass} mb-2`}>
+                        Automatic matching
+                      </p>
                       <h2
                         className="m-0 font-display text-3xl leading-tight font-medium text-ink"
                         id="match-review-heading"
                       >
-                        Choose TMDB matches
+                        Film matches
                       </h2>
+                      <p className="mt-2 mb-0 max-w-2xl text-sm leading-6 text-muted">
+                        Letty ranks candidates by release year, TMDB rating,
+                        vote count, and plot details. Auto-match the remaining{" "}
+                        {autoMatchableCount}{" "}
+                        {autoMatchableCount === 1 ? "title" : "titles"} at once,
+                        or review them individually.
+                      </p>
                     </div>
-                    <span className="whitespace-nowrap text-sm text-muted tabular-nums">
-                      {matchItems.length} remaining
-                    </span>
-                  </div>
-                  {matchItems.map((item) => (
-                    <fieldset
-                      className="match-card m-0 grid min-w-0 gap-2 rounded-xl border border-line bg-surface p-4"
-                      key={item.film_id}
+                    <button
+                      type="button"
+                      className={buttonClass}
+                      onClick={handleAutoMatch}
+                      disabled={uploading || autoMatchableCount === 0}
                     >
-                      <legend className="max-w-full px-2 text-sm font-medium text-ink">
-                        {item.title}
-                        {item.year ? ` (${item.year})` : ""}
-                        {item.rating ? ` — ${item.rating}★` : ""}
-                      </legend>
-                      {item.candidates.map((candidate) => (
-                        <div
-                          className="candidate-option grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2"
-                          key={candidate.tmdb_id}
+                      Auto-match {autoMatchableCount}{" "}
+                      {autoMatchableCount === 1 ? "title" : "titles"}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+                    <p className="m-0 text-sm text-muted">
+                      Automatic matching is the default. Manual review is
+                      optional.
+                    </p>
+                    <button
+                      type="button"
+                      className="inline-flex min-h-9 items-center justify-center rounded-lg border border-line bg-surface-soft px-3 text-sm font-medium text-ink transition-colors hover:bg-background"
+                      aria-expanded={manualReviewOpen}
+                      aria-controls="manual-match-review"
+                      onClick={() => setManualReviewOpen((open) => !open)}
+                    >
+                      {manualReviewOpen
+                        ? "Hide manual review"
+                        : "Review manually"}
+                    </button>
+                  </div>
+                  {manualReviewOpen && (
+                    <div className="grid gap-4" id="manual-match-review">
+                      {matchItems.map((item) => (
+                        <fieldset
+                          className="match-card m-0 grid min-w-0 gap-2 rounded-xl border border-line bg-surface p-4"
+                          key={item.film_id}
                         >
-                          <label className="candidate grid cursor-pointer grid-cols-[18px_1fr] items-start gap-2 rounded-lg p-2 transition-colors hover:bg-surface-soft">
-                            <input
-                              type="radio"
-                              name={`match-${item.film_id}`}
-                              className="mt-1 accent-accent"
-                              value={candidate.tmdb_id}
-                              checked={
-                                selections[item.film_id] === candidate.tmdb_id
-                              }
-                              onChange={() =>
-                                setSelections((current) => ({
-                                  ...current,
-                                  [item.film_id]: candidate.tmdb_id,
-                                }))
-                              }
-                            />
-                            <span className="candidate-info grid min-w-0 gap-1">
-                              <strong>
-                                {candidate.title}
-                                {candidate.year ? ` (${candidate.year})` : ""}
-                              </strong>
-                              <span className="candidate-meta text-xs text-muted">
-                                {candidate.vote_average
-                                  ? `TMDB rating ${candidate.vote_average.toFixed(1)} · `
-                                  : ""}
-                                ID {candidate.tmdb_id}
-                              </span>
-                            </span>
-                          </label>
-                          <a
-                            className="candidate-tmdb-link self-center whitespace-nowrap p-2 text-sm font-medium text-accent"
-                            href={`https://www.themoviedb.org/movie/${candidate.tmdb_id}`}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            View
-                          </a>
-                          {candidate.overview && (
-                            <p className="candidate-overview col-span-full mx-2 mb-2 ml-10 text-sm leading-5 text-muted">
-                              {candidate.overview}
-                            </p>
-                          )}
-                        </div>
+                          <legend className="max-w-full px-2 text-sm font-medium text-ink">
+                            {item.title}
+                            {item.year ? ` (${item.year})` : ""}
+                            {item.rating ? ` — ${item.rating}★` : ""}
+                          </legend>
+                          {item.candidates.map((candidate) => (
+                            <div
+                              className="candidate-option grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2"
+                              key={candidate.tmdb_id}
+                            >
+                              <label className="candidate grid cursor-pointer grid-cols-[18px_1fr] items-start gap-2 rounded-lg p-2 transition-colors hover:bg-surface-soft">
+                                <input
+                                  type="radio"
+                                  name={`match-${item.film_id}`}
+                                  className="mt-1 accent-accent"
+                                  value={candidate.tmdb_id}
+                                  checked={
+                                    selections[item.film_id] ===
+                                    candidate.tmdb_id
+                                  }
+                                  onChange={() =>
+                                    setSelections((current) => ({
+                                      ...current,
+                                      [item.film_id]: candidate.tmdb_id,
+                                    }))
+                                  }
+                                />
+                                <span className="candidate-info grid min-w-0 gap-1">
+                                  <strong>
+                                    {candidate.title}
+                                    {candidate.year
+                                      ? ` (${candidate.year})`
+                                      : ""}
+                                  </strong>
+                                  <span className="candidate-meta text-xs text-muted">
+                                    {candidate.vote_average
+                                      ? `TMDB rating ${candidate.vote_average.toFixed(1)} · `
+                                      : ""}
+                                    ID {candidate.tmdb_id}
+                                  </span>
+                                </span>
+                              </label>
+                              <a
+                                className="candidate-tmdb-link self-center whitespace-nowrap p-2 text-sm font-medium text-accent"
+                                href={`https://www.themoviedb.org/movie/${candidate.tmdb_id}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                View
+                              </a>
+                              {candidate.overview && (
+                                <p className="candidate-overview col-span-full mx-2 mb-2 ml-10 text-sm leading-5 text-muted">
+                                  {candidate.overview}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </fieldset>
                       ))}
-                    </fieldset>
-                  ))}
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    onClick={handleConfirmMatches}
-                    disabled={uploading || Object.keys(selections).length === 0}
-                  >
-                    Confirm selected matches
-                  </button>
+                      <button
+                        type="button"
+                        className={buttonClass}
+                        onClick={handleConfirmMatches}
+                        disabled={
+                          uploading || Object.keys(selections).length === 0
+                        }
+                      >
+                        Confirm selected matches
+                      </button>
+                    </div>
+                  )}
                 </section>
               )}
 
@@ -890,7 +1011,6 @@ export default function Home() {
                               {posterPath &&
                               !unavailablePosters[item.tmdb_id] ? (
                                 // TMDB poster assets are external and attributed in the about panel.
-                                // eslint-disable-next-line @next/next/no-img-element
                                 <img
                                   src={`https://image.tmdb.org/t/p/w342${posterPath}`}
                                   alt={`Poster for ${item.title}`}

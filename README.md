@@ -76,8 +76,8 @@ The frontend is at `http://localhost:3000`; the API and interactive OpenAPI docs
 
 Local backend development defaults to SQLite and inline jobs, so Docker is not needed for this
 workflow. Set `LETTY_TMDB_API_KEY` or `LETTY_TMDB_BEARER_TOKEN` in the root `.env` to enable live
-TMDB matching. ZIP and CSV parsing happens in the browser; only normalized rating, watched, and
-watchlist rows are sent to the API.
+TMDB matching. ZIP and CSV parsing happens in the browser; only normalized rating and watched
+rows are sent to the API. Watchlist contents stay on the device and are not uploaded or matched.
 
 ### Build local recommendation artifacts
 

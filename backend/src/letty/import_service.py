@@ -44,7 +44,6 @@ class _MergedRow:
     normalized_title: str
     rating: float | None = None
     watched: bool = False
-    watchlist: bool = False
 
 
 def get_session(db: Session, session_id: str) -> SessionRecord:
@@ -71,10 +70,6 @@ def _merge_upload(payload: UploadRatingsIn) -> list[_MergedRow]:
 
     for watched_row in payload.watched:
         entry(watched_row.title, watched_row.year).watched = True
-
-    for watchlist_row in payload.watchlist:
-        # Preserve the import flag without treating watchlist membership as model input.
-        entry(watchlist_row.title, watchlist_row.year).watchlist = True
 
     return list(merged.values())
 
@@ -139,7 +134,6 @@ def _merge_duplicate_tmdb_films(session: SessionRecord) -> None:
             if primary.rating is None and duplicate.rating is not None:
                 primary.rating = duplicate.rating
             primary.watched = primary.watched or duplicate.watched
-            primary.watchlist = primary.watchlist or duplicate.watchlist
             primary.seen = primary.seen or duplicate.seen
             if primary.match_status != "manual" and duplicate.match_status == "manual":
                 primary.match_status = "manual"
@@ -167,7 +161,7 @@ def store_upload(
     initial_status: str = "matching",
 ) -> int:
     """Validate and replace the session's uploaded film set. Does not call TMDB."""
-    input_rows = len(payload.ratings) + len(payload.watched) + len(payload.watchlist)
+    input_rows = len(payload.ratings) + len(payload.watched)
     if max_rows > 0 and input_rows > max_rows:
         raise UploadLimitError(f"upload exceeds the {max_rows}-row limit")
     rows = _merge_upload(payload)
@@ -187,7 +181,6 @@ def store_upload(
                 normalized_title=row.normalized_title,
                 rating=row.rating,
                 watched=row.watched,
-                watchlist=row.watchlist,
                 seen=row.watched,
                 match_status="pending",
                 match_candidates=[],

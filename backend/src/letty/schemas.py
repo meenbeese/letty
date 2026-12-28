@@ -61,16 +61,15 @@ class FilmRowIn(StrictModel):
 
 
 class UploadRatingsIn(StrictModel):
-    """Parsed Letterboxd rows. Raw ZIP/CSV data and dates are never accepted or stored."""
+    """Parsed ratings and watched rows; raw exports and watchlist rows are excluded."""
 
     ratings: list[RatingRowIn] = Field(default_factory=list)
     watched: list[FilmRowIn] = Field(default_factory=list)
-    watchlist: list[FilmRowIn] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _non_empty(self) -> UploadRatingsIn:
-        if not (self.ratings or self.watched or self.watchlist):
-            raise ValueError("at least one rating, watched, or watchlist row is required")
+        if not (self.ratings or self.watched):
+            raise ValueError("at least one rating or watched row is required")
         return self
 
 

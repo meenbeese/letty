@@ -15,7 +15,6 @@ export type NormalizedFilmRow = {
 export type NormalizedExport = {
   ratings: NormalizedRatingRow[];
   watched: NormalizedFilmRow[];
-  watchlist: NormalizedFilmRow[];
 };
 
 function normalizeTitle(value: unknown): string {
@@ -104,23 +103,18 @@ export async function parseLetterboxdExport(
     return zip.files[entry].async("string");
   };
 
-  const [ratingsCsv, watchedCsv, watchlistCsv] = await Promise.all([
+  const [ratingsCsv, watchedCsv] = await Promise.all([
     readCsv("ratings.csv"),
     readCsv("watched.csv"),
-    readCsv("watchlist.csv"),
   ]);
   onProgress?.(0.8);
 
   const exportRows: NormalizedExport = {
     ratings: ratingsCsv ? parseRatingsCsv(ratingsCsv) : [],
     watched: watchedCsv ? parseFilmCsv(watchedCsv) : [],
-    watchlist: watchlistCsv ? parseFilmCsv(watchlistCsv) : [],
   };
 
-  const total =
-    exportRows.ratings.length +
-    exportRows.watched.length +
-    exportRows.watchlist.length;
+  const total = exportRows.ratings.length + exportRows.watched.length;
   if (total === 0) {
     throw new Error("No supported Letterboxd CSV rows were found.");
   }

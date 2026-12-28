@@ -27,7 +27,6 @@ describe("parseLetterboxdExport", () => {
     expect(parsed).toEqual({
       ratings: [{ title: "Inception", year: 2010, rating: 4.5 }],
       watched: [{ title: "Arrival", year: 2016 }],
-      watchlist: [{ title: "Dune", year: 2021 }],
     });
   });
 

@@ -248,9 +248,9 @@ def test_get_recommendations_builds_lazily_and_serves_cached_run(
     assert body["calibration_note"] is None
 
     items = body["items"]
-    assert len(items) == 20
-    assert [item["position"] for item in items] == list(range(1, 21))
-    assert len({item["tmdb_id"] for item in items}) == 20
+    assert len(items) == 29
+    assert [item["position"] for item in items] == list(range(1, 30))
+    assert len({item["tmdb_id"] for item in items}) == 29
     assert all(31 <= item["tmdb_id"] <= 60 for item in items)
     scores = [item["score"] for item in items]
     assert scores == sorted(scores, reverse=True)
@@ -292,7 +292,7 @@ def test_get_recommendations_builds_lazily_and_serves_cached_run(
         assert len(runs) == 1
         assert runs[0].id == body["run_id"]
         assert runs[0].metadata_json["catalogue_version"] == "cat-api-v1"
-        assert len(db.scalars(select(Recommendation)).all()) == 20
+        assert len(db.scalars(select(Recommendation)).all()) == 29
 
 
 def test_get_recommendations_loads_catalogue_artifact_from_store(

@@ -23,5 +23,5 @@ bun run build
 ```
 
 ZIP and CSV parsing use JSZip and PapaParse entirely in the browser. The API receives only
-normalized `ratings`, `watched`, and `watchlist` row objects; raw ZIP/CSV bytes and dates are
+normalized `ratings` and `watched` row objects; watchlist rows, raw ZIP/CSV bytes, and dates are
 not sent.
