@@ -120,6 +120,7 @@ def _recommendations_response(
                 film_metadata=dict(item.film_metadata or {}),
             )
             for item in sorted(run.recommendations, key=lambda row: row.position)
+            if item.feedback != "not_interested"
         ]
         if run is not None
         else []

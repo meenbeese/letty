@@ -4,14 +4,10 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowTopRightOnSquareIcon,
   BookOpenIcon,
-  ChartBarIcon,
   CodeBracketIcon,
   Cog6ToothIcon,
-  CpuChipIcon,
-  FilmIcon,
   InformationCircleIcon,
   ShieldCheckIcon,
-  SparklesIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import {
@@ -41,6 +37,9 @@ function formatMetric(value: number): string {
 
 type ThemePreference = "system" | "light" | "dark";
 const settingsChangeEvent = "letty-settings-change";
+const eyebrowClass = "mb-4 text-sm font-medium text-muted";
+const buttonClass =
+  "inline-flex min-h-11 items-center justify-center rounded-lg border border-accent bg-accent px-5 py-2.5 text-sm font-medium text-white transition-colors duration-150 hover:border-accent-dark hover:bg-accent-dark active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 dark:text-[#121411] dark:hover:border-[#a3c9aa] dark:hover:bg-[#a3c9aa]";
 
 function subscribeToSettings(onChange: () => void) {
   window.addEventListener("storage", onChange);
@@ -70,159 +69,168 @@ function saveSetting(key: string, value: string) {
 
 function AboutCard({ onClose }: { onClose: () => void }) {
   return (
-    <aside className="about-card" aria-labelledby="about-heading">
-      <div className="about-card-glow" aria-hidden="true" />
+    <aside
+      className="relative grid w-full grid-cols-1 gap-y-4 rounded-2xl border border-line bg-surface p-6 text-ink sm:grid-cols-2"
+      aria-labelledby="about-heading"
+    >
       <button
         type="button"
-        className="about-close"
+        className="absolute top-4 right-4 grid size-8 place-items-center rounded-lg border border-line bg-surface-soft text-muted transition-colors hover:bg-background hover:text-ink"
         onClick={onClose}
         aria-label="Close about dialog"
         autoFocus
       >
-        <XMarkIcon aria-hidden="true" />
+        <XMarkIcon className="size-4" aria-hidden="true" />
       </button>
-      <div className="about-intro">
-        <p className="about-eyebrow">
-          <SparklesIcon aria-hidden="true" />
-          About Letty
-        </p>
-        <h2 id="about-heading">Taste, calibrated.</h2>
-        <p>
-          Private, explained film picks built from your Letterboxd ratings and a
-          hybrid recommendation stack.
+      <div className="pr-10 sm:col-span-2">
+        <p className="m-0 text-sm text-muted">About Letty</p>
+        <h2
+          className="mt-2 mb-3 font-display text-2xl leading-tight font-medium"
+          id="about-heading"
+        >
+          Taste, calibrated
+        </h2>
+        <p className="m-0 text-sm leading-6 text-muted">
+          Private film recommendations built from your Letterboxd ratings, with
+          the signals behind each pick explained.
         </p>
       </div>
 
-      <ul className="about-points">
+      <ul className="mt-2 mb-0 grid list-none gap-x-6 gap-y-4 border-t border-line pt-5 pl-0 sm:col-span-2 sm:grid-cols-2">
         <li>
-          <FilmIcon aria-hidden="true" />
-          <div>
-            <strong>Import &amp; match</strong>
-            <span>
-              Browser-local ZIP parsing, TMDB matching, and manual review when
-              titles are ambiguous.
-            </span>
-          </div>
+          <strong className="mb-1 block text-sm font-medium">
+            Import and match
+          </strong>
+          <span className="block text-sm leading-5 text-muted">
+            Browser-local ZIP parsing, TMDB matching, and manual review when
+            titles are ambiguous.
+          </span>
         </li>
         <li>
-          <CpuChipIcon aria-hidden="true" />
-          <div>
-            <strong>Hybrid model</strong>
-            <span>
-              Nested-CV logistic content scoring, MovieLens SVD++ factors, and a
-              regularised stacker.
-            </span>
-          </div>
+          <strong className="mb-1 block text-sm font-medium">
+            Hybrid model
+          </strong>
+          <span className="block text-sm leading-5 text-muted">
+            Nested-CV logistic content scoring, MovieLens SVD++ factors, and a
+            regularised stacker.
+          </span>
         </li>
         <li>
-          <ChartBarIcon aria-hidden="true" />
-          <div>
-            <strong>Calibrated &amp; checked</strong>
-            <span>
-              Isotonic probabilities, diversity caps, and a 20% holdout backtest
-              shown in-app.
-            </span>
-          </div>
+          <strong className="mb-1 block text-sm font-medium">
+            Calibrated and checked
+          </strong>
+          <span className="block text-sm leading-5 text-muted">
+            Isotonic probabilities, diversity caps, and a 20% holdout backtest
+            shown in-app.
+          </span>
         </li>
         <li>
-          <ShieldCheckIcon aria-hidden="true" />
-          <div>
-            <strong>Private by design</strong>
-            <span>
-              Only normalised film rows reach the API; raw exports stay on your
-              device.
-            </span>
-          </div>
+          <strong className="mb-1 block text-sm font-medium">
+            Private by design
+          </strong>
+          <span className="block text-sm leading-5 text-muted">
+            Only normalised film rows reach the API; raw exports stay on your
+            device.
+          </span>
         </li>
       </ul>
 
-      <div className="about-stack" aria-label="Technology stack">
-        <span>Next.js</span>
-        <span>FastAPI</span>
-        <span>scikit-learn</span>
-        <span>NumPy · SciPy</span>
-        <span>Redis/RQ</span>
-        <span>SQLAlchemy</span>
-      </div>
+      <p className="mt-5 mb-0 border-t border-line pt-4 text-xs leading-5 text-muted sm:col-span-2">
+        Next.js · FastAPI · scikit-learn · NumPy · SciPy · Redis/RQ · SQLAlchemy
+      </p>
 
-      <div className="about-credits">
+      <div className="mt-0 grid gap-1 border-t border-line pt-3 sm:col-span-2 sm:grid-cols-2 sm:gap-x-4 sm:gap-y-1">
         <a
-          className="credit-row"
+          className="grid grid-cols-[32px_minmax(0,1fr)_16px] items-center gap-3 rounded-lg px-2 py-2 text-inherit no-underline transition-colors hover:bg-surface-soft"
           href="https://letterboxd.com"
           target="_blank"
           rel="noreferrer"
         >
-          <span className="credit-mark">
+          <span className="grid size-8 place-items-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/letterboxd-logo.svg"
               alt=""
-              className="credit-logo letterboxd-logo"
+              className="block size-5 object-contain"
               width={22}
               height={22}
             />
           </span>
-          <span className="credit-copy">
-            <strong>Letterboxd</strong>
-            <span>Import your own export. Not affiliated with Letterboxd.</span>
+          <span className="grid min-w-0 gap-1">
+            <strong className="text-sm font-medium">Letterboxd</strong>
+            <span className="text-xs leading-5 text-muted">
+              Import your own export. Not affiliated with Letterboxd.
+            </span>
           </span>
-          <ArrowTopRightOnSquareIcon aria-hidden="true" />
+          <ArrowTopRightOnSquareIcon
+            className="size-4 justify-self-end text-muted"
+            aria-hidden="true"
+          />
         </a>
         <a
-          className="credit-row"
+          className="grid grid-cols-[32px_minmax(0,1fr)_16px] items-center gap-3 rounded-lg px-2 py-2 text-inherit no-underline transition-colors hover:bg-surface-soft"
           href="https://www.themoviedb.org"
           target="_blank"
           rel="noreferrer"
         >
-          <span className="credit-mark">
+          <span className="grid size-8 place-items-center">
             {/* Official TMDB logo; keep it less prominent than the Letty wordmark. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/tmdb-logo.svg"
               alt="TMDB"
-              className="credit-logo tmdb-credit-logo"
+              className="block h-auto w-8 max-h-6 object-contain"
               width={34}
               height={24}
             />
           </span>
-          <span className="credit-copy">
-            <strong>TMDB</strong>
-            <span>
+          <span className="grid min-w-0 gap-1">
+            <strong className="text-sm font-medium">TMDB</strong>
+            <span className="text-xs leading-5 text-muted">
               This product uses the TMDB API but is not endorsed or certified by
               TMDB.
             </span>
           </span>
-          <ArrowTopRightOnSquareIcon aria-hidden="true" />
+          <ArrowTopRightOnSquareIcon
+            className="size-4 justify-self-end text-muted"
+            aria-hidden="true"
+          />
         </a>
         <a
-          className="credit-row"
+          className="grid grid-cols-[32px_minmax(0,1fr)_16px] items-center gap-3 rounded-lg px-2 py-2 text-inherit no-underline transition-colors hover:bg-surface-soft"
           href="https://grouplens.org/datasets/movielens/"
           target="_blank"
           rel="noreferrer"
         >
-          <span className="credit-mark">
-            <BookOpenIcon aria-hidden="true" />
+          <span className="grid size-8 place-items-center text-muted">
+            <BookOpenIcon className="size-4" aria-hidden="true" />
           </span>
-          <span className="credit-copy">
-            <strong>MovieLens</strong>
-            <span>
+          <span className="grid min-w-0 gap-1">
+            <strong className="text-sm font-medium">MovieLens</strong>
+            <span className="text-xs leading-5 text-muted">
               SVD++ factors and offline benchmarks use the MovieLens Latest
               dataset from GroupLens Research.
             </span>
           </span>
-          <ArrowTopRightOnSquareIcon aria-hidden="true" />
+          <ArrowTopRightOnSquareIcon
+            className="size-4 justify-self-end text-muted"
+            aria-hidden="true"
+          />
         </a>
       </div>
 
       <a
-        className="repo-link"
+        className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg border border-line bg-surface-soft px-3 py-2 text-sm font-medium text-ink no-underline transition-colors hover:bg-background sm:col-span-2"
         href="https://github.com/meenbeese/letty"
         target="_blank"
         rel="noreferrer"
       >
-        <CodeBracketIcon aria-hidden="true" />
+        <CodeBracketIcon className="size-4 text-muted" aria-hidden="true" />
         <span>View source on GitHub</span>
-        <ArrowTopRightOnSquareIcon aria-hidden="true" />
+        <ArrowTopRightOnSquareIcon
+          className="ml-auto size-4 text-muted"
+          aria-hidden="true"
+        />
       </a>
     </aside>
   );
@@ -247,6 +255,7 @@ export default function Home() {
   const [recommendations, setRecommendations] = useState<RecommendationItem[]>(
     [],
   );
+  const [recommendationsReady, setRecommendationsReady] = useState(false);
   const recommendationCount = useSyncExternalStore(
     subscribeToSettings,
     readRecommendationCountSetting,
@@ -355,6 +364,7 @@ export default function Home() {
       setMatchItems([]);
       setUnsupportedItems([]);
       setRecommendations([]);
+      setRecommendationsReady(false);
       setStatus("Uploading normalized rows...");
       const result = await uploadNormalizedRows(session.id, parsedExport);
       setSession(result.session);
@@ -443,11 +453,17 @@ export default function Home() {
         const response = await getRecommendations(sessionId);
         if (response.items.length > 0) {
           setRecommendations(response.items);
+          setRecommendationsReady(true);
           setStatus(`${response.items.length} recommendations ready.`);
           return;
         }
         if (response.status === "failed") {
           throw new Error("Recommendation scoring failed.");
+        }
+        if (response.status === "ready") {
+          setRecommendationsReady(true);
+          setStatus("No recommendations remain in this list.");
+          return;
         }
         await new Promise((resolve) => window.setTimeout(resolve, 500));
       }
@@ -489,9 +505,11 @@ export default function Home() {
     try {
       await submitFeedback(session.id, tmdbId, action);
       setRecommendations((current) =>
-        current.map((item) =>
-          item.tmdb_id === tmdbId ? { ...item, feedback: action } : item,
-        ),
+        action === "not_interested"
+          ? current.filter((item) => item.tmdb_id !== tmdbId)
+          : current.map((item) =>
+              item.tmdb_id === tmdbId ? { ...item, feedback: action } : item,
+            ),
       );
     } catch (caught) {
       setError(
@@ -504,16 +522,22 @@ export default function Home() {
 
   return (
     <>
-      <a className="skip-link" href="#main-content">
+      <a
+        className="fixed top-3 left-3 z-[100] -translate-y-[150%] rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-surface focus:translate-y-0"
+        href="#main-content"
+      >
         Skip to main content
       </a>
-      <main className="shell" id="main-content">
-        <section className="panel">
-          <div className="top-actions">
+      <main
+        className="grid min-h-screen place-items-center px-4 py-5 sm:px-6 sm:py-8 wide:h-screen wide:min-h-screen wide:place-items-stretch wide:px-8 wide:py-7"
+        id="main-content"
+      >
+        <section className="panel relative w-full max-w-[1080px] rounded-2xl border border-line bg-surface p-6 pt-20 shadow-[var(--shadow)] sm:p-8 sm:pt-20 wide:h-full wide:min-h-0 wide:max-w-[1600px] wide:rounded-2xl wide:px-12 wide:pt-16 wide:pb-8">
+          <div className="top-actions absolute top-4 right-4 z-10 flex items-center gap-2 pe-5 sm:top-6 sm:right-6 wide:top-6 wide:right-12">
             <button
               ref={infoButtonRef}
               type="button"
-              className="info-button"
+              className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink transition-colors hover:bg-surface-soft"
               onClick={() => {
                 setSettingsOpen(false);
                 setAboutOpen(true);
@@ -521,29 +545,38 @@ export default function Home() {
               aria-haspopup="dialog"
               aria-expanded={aboutOpen}
             >
-              <InformationCircleIcon aria-hidden="true" />
+              <InformationCircleIcon
+                className="size-4 text-muted"
+                aria-hidden="true"
+              />
               <span>About</span>
             </button>
             <button
               ref={settingsButtonRef}
               type="button"
-              className="settings-button"
+              className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink transition-colors hover:bg-surface-soft"
               onClick={() => setSettingsOpen((open) => !open)}
               aria-expanded={settingsOpen}
               aria-controls="settings-popover"
             >
-              <Cog6ToothIcon aria-hidden="true" />
+              <Cog6ToothIcon className="size-4 text-muted" aria-hidden="true" />
               <span>Settings</span>
             </button>
             {settingsOpen && (
               <div
-                className="settings-popover"
+                className="absolute top-[calc(100%+8px)] right-0 grid w-60 gap-2 rounded-xl border border-line bg-surface p-4 text-ink shadow-[var(--shadow)]"
                 id="settings-popover"
                 aria-label="Settings"
               >
-                <label htmlFor="theme-setting">Theme</label>
+                <label
+                  className="mt-2 text-xs font-medium text-muted"
+                  htmlFor="theme-setting"
+                >
+                  Theme
+                </label>
                 <select
                   id="theme-setting"
+                  className="min-h-10 w-full rounded-lg border border-line bg-surface-soft px-3 text-sm text-ink"
                   value={theme}
                   onChange={(event) =>
                     saveSetting("letty-theme", event.target.value)
@@ -553,9 +586,15 @@ export default function Home() {
                   <option value="light">Light</option>
                   <option value="dark">Dark</option>
                 </select>
-                <label htmlFor="recommendation-count">Recommendations</label>
+                <label
+                  className="mt-2 text-xs font-medium text-muted"
+                  htmlFor="recommendation-count"
+                >
+                  Recommendations
+                </label>
                 <select
                   id="recommendation-count"
+                  className="min-h-10 w-full rounded-lg border border-line bg-surface-soft px-3 text-sm text-ink"
                   value={recommendationCount}
                   onChange={(event) =>
                     saveSetting(
@@ -573,27 +612,42 @@ export default function Home() {
               </div>
             )}
           </div>
-          <div className="workspace">
+          <div className="workspace wide:grid wide:grid-cols-[minmax(300px,0.72fr)_minmax(0,1.65fr)] wide:gap-12 wide:h-full wide:min-h-0 wide:pt-4">
             <section
-              className={`workflow${scrollingPane === "workflow" ? " is-scrolling" : ""}`}
+              className={`workflow min-w-0 wide:sticky wide:top-0 wide:self-start wide:max-h-full wide:overflow-y-auto wide:pr-1.5 wide:pb-6${scrollingPane === "workflow" ? " is-scrolling" : ""}`}
               onScroll={() => markPaneScrolling("workflow")}
               aria-labelledby="import-heading"
             >
-              <p className="eyebrow">Letty</p>
-              <h1 id="import-heading">Import a Letterboxd export</h1>
-              <p className="privacy-note">
-                On-device import · Local-first · Private by design
+              <p className={eyebrowClass}>Letterboxd recommendations</p>
+              <h1
+                className="m-0 max-w-[720px] font-display text-[clamp(2.5rem,6vw,4rem)] leading-[1.08] font-medium tracking-[-0.025em] text-ink [text-wrap:balance] wide:max-w-[520px] wide:text-[clamp(3.25rem,4vw,4.5rem)]"
+                id="import-heading"
+              >
+                Film picks shaped by your ratings
+              </h1>
+              <p className="mt-4 mb-0 flex items-center gap-2 text-sm text-muted">
+                <ShieldCheckIcon
+                  className="size-4 shrink-0"
+                  aria-hidden="true"
+                />
+                Your original export stays on this device
               </p>
-              <p className="lede">
-                Your ZIP is parsed on this device. Only normalized film details
-                are sent to your configured API; TMDB receives title and year
-                searches for matching.
+              <p className="lede mt-4 mb-6 max-w-[560px] text-base leading-7 text-muted">
+                Choose your Letterboxd ZIP to match watched films against TMDB.
+                Only normalized film details reach your API; TMDB receives title
+                and year searches for matching.
               </p>
 
-              <label className="file-picker" htmlFor="letterboxd-export">
-                <span>Letterboxd ZIP</span>
+              <label
+                className="file-picker mt-6 grid min-h-40 max-w-[690px] cursor-pointer content-center justify-items-start gap-3 rounded-xl border border-dashed border-line bg-surface-soft p-5 transition-colors hover:border-accent hover:bg-background focus-within:border-accent focus-within:bg-background"
+                htmlFor="letterboxd-export"
+              >
+                <span className="text-sm font-medium text-ink">
+                  Choose a Letterboxd ZIP
+                </span>
                 <input
                   id="letterboxd-export"
+                  className="max-w-full text-sm text-muted file:mr-3 file:rounded-md file:border file:border-line file:bg-surface file:px-3 file:py-2 file:font-medium file:text-ink file:cursor-pointer"
                   type="file"
                   accept=".zip"
                   onChange={(event) => {
@@ -621,9 +675,10 @@ export default function Home() {
                 />
               </label>
 
-              <div className="actions">
+              <div className="actions mt-4 flex flex-wrap gap-3 max-[420px]:grid">
                 <button
                   type="button"
+                  className={`${buttonClass} max-[420px]:w-full`}
                   onClick={handleUpload}
                   disabled={!file || uploading}
                 >
@@ -633,14 +688,18 @@ export default function Home() {
 
               {progress > 0 && progress < 1 && (
                 <progress
+                  className="mt-6 block h-2 w-[min(690px,100%)] overflow-hidden rounded-full border-0 bg-surface-soft accent-accent"
                   aria-label="Parsing progress"
                   value={progress}
                   max={1}
                 />
               )}
               {parsed && (
-                <div className="threshold" aria-live="polite">
-                  <strong>Data threshold</strong>
+                <div
+                  className="threshold mt-6 grid gap-2 rounded-xl border border-line bg-surface p-5 text-sm leading-6 text-muted"
+                  aria-live="polite"
+                >
+                  <strong className="text-ink">Data threshold</strong>
                   <span>
                     {ratingCount >= 20
                       ? `${ratingCount} ratings meet the 20-rating content threshold.`
@@ -653,7 +712,7 @@ export default function Home() {
               )}
               {status && (
                 <p
-                  className="status"
+                  className="status mt-4 max-w-[690px] text-sm leading-6 text-accent-dark"
                   role="status"
                   aria-live="polite"
                   aria-atomic="true"
@@ -662,18 +721,21 @@ export default function Home() {
                 </p>
               )}
               {error && (
-                <p className="error" role="alert">
+                <p
+                  className="error mt-4 max-w-[690px] text-sm leading-6 text-danger"
+                  role="alert"
+                >
                   {error}
                 </p>
               )}
               {unsupportedItems.length > 0 && (
-                <details className="unsupported-summary">
-                  <summary>
+                <details className="unsupported-summary mt-6 rounded-xl border border-line bg-surface p-4 text-sm leading-6 text-muted">
+                  <summary className="cursor-pointer text-sm font-medium text-ink">
                     {unsupportedItems.length} unsupported title
                     {unsupportedItems.length === 1 ? "" : "s"} excluded — click
                     to see details
                   </summary>
-                  <ul>
+                  <ul className="mb-0 pl-5">
                     {unsupportedItems.map((item) => (
                       <li key={item.film_id}>
                         {item.title}
@@ -687,37 +749,48 @@ export default function Home() {
             </section>
 
             <div
-              className={`results-column${scrollingPane === "results" ? " is-scrolling" : ""}`}
+              className={`results-column min-w-0 wide:h-full wide:overflow-y-auto wide:overscroll-contain wide:pt-1 wide:pr-2 wide:pb-8${scrollingPane === "results" ? " is-scrolling" : ""}`}
               onScroll={() => markPaneScrolling("results")}
             >
               {matchItems.length > 0 && (
                 <section
-                  className="matches"
+                  className="matches mt-6 grid gap-4 rounded-xl border border-line bg-surface p-5"
                   aria-labelledby="match-review-heading"
                 >
-                  <div className="matches-heading">
+                  <div className="matches-heading mb-1 flex items-end justify-between gap-4 max-[420px]:items-start max-[420px]:flex-col">
                     <div>
-                      <p className="eyebrow">Manual review</p>
-                      <h2 id="match-review-heading">Choose TMDB matches</h2>
+                      <p className={`${eyebrowClass} mb-2`}>Manual review</p>
+                      <h2
+                        className="m-0 font-display text-3xl leading-tight font-medium text-ink"
+                        id="match-review-heading"
+                      >
+                        Choose TMDB matches
+                      </h2>
                     </div>
-                    <span>{matchItems.length} remaining</span>
+                    <span className="whitespace-nowrap text-sm text-muted tabular-nums">
+                      {matchItems.length} remaining
+                    </span>
                   </div>
                   {matchItems.map((item) => (
-                    <fieldset className="match-card" key={item.film_id}>
-                      <legend>
+                    <fieldset
+                      className="match-card m-0 grid min-w-0 gap-2 rounded-xl border border-line bg-surface p-4"
+                      key={item.film_id}
+                    >
+                      <legend className="max-w-full px-2 text-sm font-medium text-ink">
                         {item.title}
                         {item.year ? ` (${item.year})` : ""}
                         {item.rating ? ` — ${item.rating}★` : ""}
                       </legend>
                       {item.candidates.map((candidate) => (
                         <div
-                          className="candidate-option"
+                          className="candidate-option grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2"
                           key={candidate.tmdb_id}
                         >
-                          <label className="candidate">
+                          <label className="candidate grid cursor-pointer grid-cols-[18px_1fr] items-start gap-2 rounded-lg p-2 transition-colors hover:bg-surface-soft">
                             <input
                               type="radio"
                               name={`match-${item.film_id}`}
+                              className="mt-1 accent-accent"
                               value={candidate.tmdb_id}
                               checked={
                                 selections[item.film_id] === candidate.tmdb_id
@@ -729,12 +802,12 @@ export default function Home() {
                                 }))
                               }
                             />
-                            <span className="candidate-info">
+                            <span className="candidate-info grid min-w-0 gap-1">
                               <strong>
                                 {candidate.title}
                                 {candidate.year ? ` (${candidate.year})` : ""}
                               </strong>
-                              <span className="candidate-meta">
+                              <span className="candidate-meta text-xs text-muted">
                                 {candidate.vote_average
                                   ? `TMDB rating ${candidate.vote_average.toFixed(1)} · `
                                   : ""}
@@ -743,7 +816,7 @@ export default function Home() {
                             </span>
                           </label>
                           <a
-                            className="candidate-tmdb-link"
+                            className="candidate-tmdb-link self-center whitespace-nowrap p-2 text-sm font-medium text-accent"
                             href={`https://www.themoviedb.org/movie/${candidate.tmdb_id}`}
                             target="_blank"
                             rel="noreferrer"
@@ -751,7 +824,7 @@ export default function Home() {
                             View
                           </a>
                           {candidate.overview && (
-                            <p className="candidate-overview">
+                            <p className="candidate-overview col-span-full mx-2 mb-2 ml-10 text-sm leading-5 text-muted">
                               {candidate.overview}
                             </p>
                           )}
@@ -761,6 +834,7 @@ export default function Home() {
                   ))}
                   <button
                     type="button"
+                    className={buttonClass}
                     onClick={handleConfirmMatches}
                     disabled={uploading || Object.keys(selections).length === 0}
                   >
@@ -769,18 +843,23 @@ export default function Home() {
                 </section>
               )}
 
-              {recommendations.length > 0 && (
+              {(recommendations.length > 0 || recommendationsReady) && (
                 <section
-                  className="recommendations"
+                  className="recommendations mt-8"
                   aria-labelledby="recommendations-heading"
                 >
-                  <div className="matches-heading">
+                  <div className="matches-heading mb-1 flex items-end justify-between gap-4 max-[420px]:items-start max-[420px]:flex-col">
                     <div>
-                      <p className="eyebrow">Top matches</p>
-                      <h2 id="recommendations-heading">Recommendations</h2>
+                      <p className={`${eyebrowClass} mb-2`}>Your shortlist</p>
+                      <h2
+                        className="m-0 font-display text-3xl leading-tight font-medium text-ink"
+                        id="recommendations-heading"
+                      >
+                        Recommendations
+                      </h2>
                     </div>
                   </div>
-                  <div className="recommendation-grid">
+                  <div className="recommendation-grid mt-5 grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4 wide:grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))] max-[680px]:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] max-[420px]:grid-cols-1">
                     {recommendations
                       .slice(0, recommendationCount)
                       .map((item) => {
@@ -804,10 +883,10 @@ export default function Home() {
                         }`;
                         return (
                           <article
-                            className="recommendation-card"
+                            className="recommendation-card flex flex-col overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent wide:min-h-[250px] wide:flex-row"
                             key={item.tmdb_id}
                           >
-                            <div className="poster-frame">
+                            <div className="poster-frame relative aspect-[2/3] overflow-hidden bg-surface-soft wide:min-h-[250px] wide:flex-[0_0_min(36%,170px)]">
                               {posterPath &&
                               !unavailablePosters[item.tmdb_id] ? (
                                 // TMDB poster assets are external and attributed in the about panel.
@@ -815,7 +894,7 @@ export default function Home() {
                                 <img
                                   src={`https://image.tmdb.org/t/p/w342${posterPath}`}
                                   alt={`Poster for ${item.title}`}
-                                  className="poster"
+                                  className="poster block h-full w-full object-cover"
                                   onError={() =>
                                     setUnavailablePosters((current) => ({
                                       ...current,
@@ -825,57 +904,81 @@ export default function Home() {
                                 />
                               ) : (
                                 <div
-                                  className="poster poster-placeholder"
+                                  className="poster poster-placeholder grid h-full w-full place-items-center bg-[#e4e0d7] font-display text-5xl font-medium text-[#565249] dark:bg-[#34352f] dark:text-[#e3dfd4]"
                                   aria-hidden="true"
                                 >
                                   {item.title.slice(0, 1)}
                                 </div>
                               )}
-                              <span className="rank-badge">
+                              <span className="rank-badge absolute top-3 left-3 z-[1] rounded-md bg-[rgb(16_18_15_/_78%)] px-2 py-1 text-xs leading-none font-medium text-white tabular-nums">
                                 #{item.position}
                               </span>
-                              <span className="match-badge" title={matchTitle}>
-                                <strong>{item.display_percent}%</strong> match
+                              <span
+                                className="match-badge absolute right-3 bottom-3 z-[1] inline-flex items-baseline gap-1 rounded-md bg-[rgb(16_18_15_/_78%)] px-2.5 py-2 text-xs leading-none text-white"
+                                title={matchTitle}
+                              >
+                                <strong className="text-sm font-medium text-white tabular-nums">
+                                  {item.display_percent}%
+                                </strong>{" "}
+                                match
                               </span>
                             </div>
-                            <div className="recommendation-copy">
-                              <div className="recommendation-title">
-                                <h3>{item.title}</h3>
-                                {item.year && <span>{item.year}</span>}
+                            <div className="recommendation-copy flex min-w-0 flex-1 flex-col gap-3 p-4">
+                              <div className="recommendation-title flex items-baseline justify-between gap-2">
+                                <h3 className="m-0 min-w-0 font-display text-lg leading-6 font-medium text-ink [overflow-wrap:anywhere]">
+                                  {item.title}
+                                </h3>
+                                {item.year && (
+                                  <span className="shrink-0 text-sm text-muted tabular-nums">
+                                    {item.year}
+                                  </span>
+                                )}
                               </div>
                               {(meta.genres.length > 0 ||
                                 meta.runtime !== null ||
                                 meta.rating !== null) && (
-                                <div className="recommendation-meta">
+                                <div className="recommendation-meta flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                                   {meta.rating !== null && (
-                                    <span className="rating-chip">
+                                    <span className="whitespace-nowrap font-medium text-ink">
                                       ★ {meta.rating.toFixed(1)}
                                     </span>
                                   )}
                                   {meta.runtime !== null && (
-                                    <span>{formatRuntime(meta.runtime)}</span>
+                                    <span className="min-w-0 max-w-full overflow-hidden text-ellipsis whitespace-nowrap">
+                                      {formatRuntime(meta.runtime)}
+                                    </span>
                                   )}
                                   {meta.genres.slice(0, 2).map((genre) => (
-                                    <span key={genre}>{genre}</span>
+                                    <span
+                                      className="min-w-0 max-w-full overflow-hidden text-ellipsis whitespace-nowrap"
+                                      key={genre}
+                                    >
+                                      {genre}
+                                    </span>
                                   ))}
                                 </div>
                               )}
                               {reasons.length > 0 && (
                                 <ul
-                                  className="match-reasons"
+                                  className="match-reasons m-0 grid list-disc gap-1 pl-4 text-muted marker:text-muted"
                                   aria-label="Why this was recommended"
                                 >
                                   {reasons.map((reason, index) => (
-                                    <li key={`${item.tmdb_id}-${index}`}>
-                                      <SparklesIcon aria-hidden="true" />
-                                      <span>{reason}</span>
+                                    <li
+                                      className="pl-1 text-sm leading-5"
+                                      key={`${item.tmdb_id}-${index}`}
+                                    >
+                                      <span className="line-clamp-2">
+                                        {reason}
+                                      </span>
                                     </li>
                                   ))}
                                 </ul>
                               )}
-                              <div className="recommendation-actions">
-                                <div className="feedback">
+                              <div className="recommendation-actions mt-auto grid gap-2 border-t border-line pt-3">
+                                <div className="feedback grid grid-cols-2 gap-2">
                                   <button
+                                    className={`${buttonClass} min-h-9 min-w-0 rounded-md px-2 text-xs whitespace-nowrap`}
                                     type="button"
                                     onClick={() =>
                                       handleFeedback(item.tmdb_id, "seen")
@@ -888,7 +991,7 @@ export default function Home() {
                                   </button>
                                   <button
                                     type="button"
-                                    className="secondary-action"
+                                    className="secondary-action min-h-9 min-w-0 rounded-md border border-line bg-surface-soft px-2 text-xs font-medium whitespace-nowrap text-ink transition-colors hover:bg-background disabled:cursor-not-allowed disabled:opacity-45"
                                     onClick={() =>
                                       handleFeedback(
                                         item.tmdb_id,
@@ -903,13 +1006,16 @@ export default function Home() {
                                   </button>
                                 </div>
                                 <a
-                                  className="tmdb-link"
+                                  className="tmdb-link inline-flex items-center justify-center gap-1.5 text-sm font-medium text-accent no-underline hover:underline hover:underline-offset-4"
                                   href={tmdbUrl}
                                   target="_blank"
                                   rel="noreferrer"
                                 >
                                   View on TMDB
-                                  <ArrowTopRightOnSquareIcon aria-hidden="true" />
+                                  <ArrowTopRightOnSquareIcon
+                                    className="size-4"
+                                    aria-hidden="true"
+                                  />
                                 </a>
                               </div>
                             </div>
@@ -917,29 +1023,42 @@ export default function Home() {
                         );
                       })}
                   </div>
+                  {recommendationsReady && recommendations.length === 0 && (
+                    <p className="mt-5 mb-0 text-sm text-muted">
+                      No recommendations remain in this list.
+                    </p>
+                  )}
                 </section>
               )}
               {backtestError && !backtest && (
-                <p className="backtest-note" role="status">
+                <p
+                  className="backtest-note mt-4 text-sm leading-6 text-muted"
+                  role="status"
+                >
                   {backtestError}
                 </p>
               )}
               {backtest && (
                 <section
-                  className="backtest"
+                  className="backtest mt-8 rounded-xl border border-line bg-surface p-5"
                   aria-labelledby="backtest-heading"
                 >
-                  <div className="matches-heading">
+                  <div className="matches-heading mb-1 flex items-end justify-between gap-4 max-[420px]:items-start max-[420px]:flex-col">
                     <div>
-                      <p className="eyebrow">In-app backtest</p>
-                      <h2 id="backtest-heading">Held-out evaluation</h2>
+                      <p className={`${eyebrowClass} mb-2`}>Model check</p>
+                      <h2
+                        className="m-0 font-display text-3xl leading-tight font-medium text-ink"
+                        id="backtest-heading"
+                      >
+                        Held-out evaluation
+                      </h2>
                     </div>
-                    <span>
+                    <span className="whitespace-nowrap text-sm text-muted tabular-nums">
                       {backtest.counts.test_ratings} of{" "}
                       {backtest.counts.total_ratings} ratings hidden
                     </span>
                   </div>
-                  <p className="backtest-note">
+                  <p className="backtest-note mt-3 text-sm leading-6 text-muted">
                     A stratified{" "}
                     {Math.round(backtest.config.holdout_fraction * 100)}%
                     holdout ({backtest.counts.test_positives} positive,{" "}
@@ -951,49 +1070,72 @@ export default function Home() {
                     metrics reflect only films in your rated history, not
                     unrated or future viewing.
                   </p>
-                  <dl className="backtest-metrics">
-                    <div>
-                      <dt>NDCG@10</dt>
-                      <dd>{formatMetric(backtest.metrics.ndcg_at_10)}</dd>
+                  <dl className="backtest-metrics mt-5 mb-0 grid grid-cols-4 gap-3 max-[680px]:grid-cols-2">
+                    <div className="grid gap-1 rounded-lg border border-line bg-surface-soft px-3 py-3">
+                      <dt className="text-xs font-medium text-muted">
+                        NDCG@10
+                      </dt>
+                      <dd className="m-0 text-xl font-medium text-ink tabular-nums">
+                        {formatMetric(backtest.metrics.ndcg_at_10)}
+                      </dd>
                     </div>
-                    <div>
-                      <dt>Recall@20</dt>
-                      <dd>{formatMetric(backtest.metrics.recall_at_20)}</dd>
+                    <div className="grid gap-1 rounded-lg border border-line bg-surface-soft px-3 py-3">
+                      <dt className="text-xs font-medium text-muted">
+                        Recall@20
+                      </dt>
+                      <dd className="m-0 text-xl font-medium text-ink tabular-nums">
+                        {formatMetric(backtest.metrics.recall_at_20)}
+                      </dd>
                     </div>
-                    <div>
-                      <dt>Brier</dt>
-                      <dd>{formatMetric(backtest.metrics.brier)}</dd>
+                    <div className="grid gap-1 rounded-lg border border-line bg-surface-soft px-3 py-3">
+                      <dt className="text-xs font-medium text-muted">Brier</dt>
+                      <dd className="m-0 text-xl font-medium text-ink tabular-nums">
+                        {formatMetric(backtest.metrics.brier)}
+                      </dd>
                     </div>
-                    <div>
-                      <dt>ECE</dt>
-                      <dd>{formatMetric(backtest.metrics.ece)}</dd>
+                    <div className="grid gap-1 rounded-lg border border-line bg-surface-soft px-3 py-3">
+                      <dt className="text-xs font-medium text-muted">ECE</dt>
+                      <dd className="m-0 text-xl font-medium text-ink tabular-nums">
+                        {formatMetric(backtest.metrics.ece)}
+                      </dd>
                     </div>
                   </dl>
                 </section>
               )}
               {!matchItems.length && !backtest && !recommendations.length && (
                 <section
-                  className="results-empty"
-                  aria-label="Recommendations preview"
+                  className="results-empty flex min-h-[min(560px,100%)] h-full flex-col justify-center rounded-xl border border-line bg-surface-soft p-8 wide:min-h-[min(560px,100%)]"
+                  aria-labelledby="empty-recommendations-heading"
                 >
-                  <div className="empty-art" aria-hidden="true">
-                    <FilmIcon />
-                  </div>
-                  <p className="eyebrow">Your next watch, considered</p>
-                  <h2>Good taste deserves a good shortlist.</h2>
-                  <p>
-                    Import your Letterboxd ratings to see personal picks, why
-                    they fit, and how well the model predicts your taste.
+                  <p className={`${eyebrowClass} mb-3`}>Recommendations</p>
+                  <h2
+                    className="m-0 max-w-[36rem] font-display text-[clamp(2rem,4vw,3rem)] leading-[1.08] font-medium tracking-[-0.02em] text-ink [text-wrap:balance]"
+                    id="empty-recommendations-heading"
+                  >
+                    Your film picks appear here
+                  </h2>
+                  <p className="mt-4 mb-0 max-w-[34rem] text-base leading-7 text-muted">
+                    Import your Letterboxd ratings to see films that fit your
+                    taste, with a short explanation for each recommendation.
                   </p>
-                  <div className="empty-steps">
+                  <div className="empty-steps mt-8 flex flex-wrap gap-x-6 gap-y-3 text-sm text-muted">
                     <span>
-                      <b>01</b> Import your ZIP
+                      <b className="mr-1 font-medium text-ink tabular-nums">
+                        1
+                      </b>
+                      Import your ZIP
                     </span>
                     <span>
-                      <b>02</b> Review matches
+                      <b className="mr-1 font-medium text-ink tabular-nums">
+                        2
+                      </b>
+                      Review matches
                     </span>
                     <span>
-                      <b>03</b> Explore picks
+                      <b className="mr-1 font-medium text-ink tabular-nums">
+                        3
+                      </b>
+                      Explore picks
                     </span>
                   </div>
                 </section>
@@ -1004,13 +1146,13 @@ export default function Home() {
       </main>
       {aboutOpen && (
         <div
-          className="about-backdrop"
+          className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[rgb(18_20_17_/_44%)] p-5 animate-[about-fade_160ms_ease]"
           onClick={(event) => {
             if (event.target === event.currentTarget) closeAbout();
           }}
         >
           <div
-            className="about-dialog"
+            className="max-h-[calc(100vh-40px)] w-[min(720px,100%)] overflow-y-auto rounded-2xl shadow-[var(--shadow)] animate-[about-rise_180ms_ease]"
             role="dialog"
             aria-modal="true"
             aria-labelledby="about-heading"
