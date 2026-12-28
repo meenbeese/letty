@@ -116,6 +116,29 @@ train/holdout set; held-out ratings at or above 3.5★ are relevant. Use `--skip
 popularity and content-only when no SVD++ artifact is available, or pass artifact version flags
 to pin specific catalogue, SVD++ or reliability-curve versions.
 
+### Evaluate release gates
+
+Release gates compare the offline benchmark plus match-rate and latency measurements against
+the M7 thresholds: hybrid NDCG@10 must strictly beat the best single component, aggregate ECE
+must be ≤ 0.05 for users with ≥50 ratings, TMDB match rate must be ≥95%, and top-20 readiness
+p95 latency must be <20 seconds for a 1,000-rating workload.
+
+```bash
+cd backend
+uv run python -m letty.evaluation.gates \
+  --benchmark-report artifacts/offline_evaluation.json \
+  --match-report artifacts/match_counts.json \
+  --latency-report artifacts/latency.json \
+  --latency-min-rating-count 1000 \
+  --output artifacts/release_gates.json
+```
+
+`--match-report` accepts `{"matched": 96, "total": 100}` (or a `counts` object/status list);
+`--latency-report` accepts a JSON list of seconds or
+`{"durations_seconds": [...], "rating_count": 1000}`. Missing evidence fails closed. The
+command prints a summary table, writes a deterministic JSON report with per-gate pass/fail
+details, and exits non-zero when any gate fails, making it usable directly in CI.
+
 ### Run with Docker Compose
 
 ```bash

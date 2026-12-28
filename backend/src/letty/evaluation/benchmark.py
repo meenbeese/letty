@@ -17,9 +17,9 @@ metrics are computed on the held-out rating rows with available predictions.
 from __future__ import annotations
 
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -256,9 +256,20 @@ class ModelMetrics:
 
 
 @dataclass(frozen=True)
+class ProbabilitySample:
+    """Out-of-sample binary predictions and outcomes for one user and model."""
+
+    probabilities: tuple[float, ...]
+    outcomes: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class UserModelMetrics:
     ndcg_at_10: float
     recall_at_20: float
+    brier: float | None = None
+    ece: float | None = None
+    scored_ratings: int = 0
 
 
 @dataclass(frozen=True)
@@ -267,7 +278,9 @@ class UserEvaluation:
     train_ratings: int
     test_ratings: int
     test_positives: int
+    total_ratings: int
     models: Mapping[str, UserModelMetrics]
+    probability_samples: Mapping[str, ProbabilitySample] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -312,6 +325,7 @@ class BenchmarkResult:
             "per_user": [
                 {
                     "user_id": user.user_id,
+                    "total_ratings": user.total_ratings,
                     "train_ratings": user.train_ratings,
                     "test_ratings": user.test_ratings,
                     "test_positives": user.test_positives,
@@ -319,6 +333,19 @@ class BenchmarkResult:
                         name: {
                             "ndcg_at_10": metrics.ndcg_at_10,
                             "recall_at_20": metrics.recall_at_20,
+                            "brier": metrics.brier,
+                            "ece": metrics.ece,
+                            "scored_ratings": metrics.scored_ratings,
+                            "probabilities": list(
+                                user.probability_samples[name].probabilities
+                            )
+                            if name in user.probability_samples
+                            else [],
+                            "outcomes": list(
+                                user.probability_samples[name].outcomes
+                            )
+                            if name in user.probability_samples
+                            else [],
                         }
                         for name, metrics in user.models.items()
                     },
@@ -427,6 +454,9 @@ def run_offline_benchmark(
     grouped = _group_catalogue_ratings(dataset, catalogue_positions)
     if not grouped:
         raise ValueError("no MovieLens ratings map to catalogue films")
+    dataset_rating_counts = Counter(
+        int(user_id) for user_id in np.asarray(dataset.user_ids).tolist()
+    )
 
     global_counts = np.zeros(len(films), dtype=np.float64)
     global_positives = np.zeros(len(films), dtype=np.float64)
@@ -594,6 +624,7 @@ def run_offline_benchmark(
             model_probabilities[MODEL_HYBRID] = hybrid_test
 
         user_metrics: dict[str, UserModelMetrics] = {}
+        user_samples: dict[str, ProbabilitySample] = {}
         for model in model_names:
             ranked = ranked_lists[model]
             ndcg = ndcg_at_k(ranked, relevant_ids, k=resolved.ndcg_k)
@@ -606,9 +637,37 @@ def run_offline_benchmark(
                 model_probabilities[model],
                 test_target,
             )
+            finite_mask = np.isfinite(model_probabilities[model])
+            sample_probabilities = tuple(
+                float(value) for value in model_probabilities[model][finite_mask]
+            )
+            sample_outcomes = tuple(
+                int(value) for value in test_target[finite_mask]
+            )
+            user_samples[model] = ProbabilitySample(
+                probabilities=sample_probabilities,
+                outcomes=sample_outcomes,
+            )
+            if sample_probabilities:
+                outcomes_float = np.asarray(sample_outcomes, dtype=np.float64)
+                user_brier = brier_score(
+                    np.asarray(sample_probabilities, dtype=np.float64),
+                    outcomes_float,
+                )
+                user_ece = expected_calibration_error(
+                    np.asarray(sample_probabilities, dtype=np.float64),
+                    outcomes_float,
+                    n_bins=resolved.ece_bins,
+                )
+            else:
+                user_brier = None
+                user_ece = None
             user_metrics[model] = UserModelMetrics(
                 ndcg_at_10=ndcg,
                 recall_at_20=recall,
+                brier=user_brier,
+                ece=user_ece,
+                scored_ratings=len(sample_probabilities),
             )
         user_results.append(
             UserEvaluation(
@@ -616,7 +675,9 @@ def run_offline_benchmark(
                 train_ratings=int(train_ids.size),
                 test_ratings=int(test_ids.size),
                 test_positives=len(relevant_ids),
+                total_ratings=int(dataset_rating_counts.get(user_id, all_ids.size)),
                 models=user_metrics,
+                probability_samples=user_samples,
             )
         )
 

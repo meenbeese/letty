@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import time
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -494,6 +495,7 @@ def build_content_recommendations(
     seed: int = DEFAULT_SEED,
 ) -> ContentRecommendationSet:
     """Train, score, rank, and build content-only recommendation drafts without persisting."""
+    started = time.perf_counter()
     _validate_top_n(top_n)
     resolved_diversity = diversity if diversity is not None else DiversityConfig()
     films = tuple(user_films)
@@ -720,6 +722,9 @@ def build_content_recommendations(
                 "max_per_collection": resolved_diversity.max_per_collection,
                 "max_per_director": resolved_diversity.max_per_director,
             },
+        },
+        "timing": {
+            "build_seconds": round(time.perf_counter() - started, 6),
         },
     }
 

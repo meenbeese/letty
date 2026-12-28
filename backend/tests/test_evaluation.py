@@ -13,6 +13,7 @@ from letty.cf.models import LoadedSvdppItemFactors, MovieLensDataset, SvdppConfi
 from letty.evaluation import (
     EvaluationConfig,
     brier_score,
+    evaluate_aggregate_ece_gate,
     expected_calibration_error,
     ndcg_at_k,
     recall_at_k,
@@ -195,6 +196,12 @@ def test_offline_benchmark_reports_all_models_and_metrics() -> None:
         result["hybrid"].ndcg_at_10
     )
     assert len(payload["per_user"]) == 2
+    first_user = payload["per_user"][0]
+    assert first_user["total_ratings"] == 30
+    assert len(first_user["models"]["hybrid"]["probabilities"]) == 6
+    assert len(first_user["models"]["hybrid"]["outcomes"]) == 6
+    gate = evaluate_aggregate_ece_gate(payload, min_user_ratings=30)
+    assert gate.actual == pytest.approx(result["hybrid"].ece)
     json.dumps(payload)
 
 
