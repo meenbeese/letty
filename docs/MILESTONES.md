@@ -101,7 +101,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 
 - [x] Offline MovieLens holdout benchmark (popularity, content-only, CF-only, hybrid)
 - [x] Metrics: NDCG@10, Recall@20, Brier, ECE
-- [ ] In-app stratified 20% backtest for users with ≥30 ratings
+- [x] In-app stratified 20% backtest for users with ≥30 ratings
 - [x] Gate: hybrid beats best single component on NDCG@10
 - [x] Gate: aggregate ECE ≤ 0.05 for users with ≥50 ratings
 - [x] Gate: ≥95% TMDB match rate on test exports

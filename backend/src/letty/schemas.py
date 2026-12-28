@@ -187,6 +187,41 @@ class RecommendationsResponse(BaseModel):
     items: list[RecommendationOut]
 
 
+class BacktestConfigOut(BaseModel):
+    holdout_fraction: float
+    min_ratings: int
+    seed: int
+    ndcg_k: int
+    recall_k: int
+    ece_bins: int
+
+
+class BacktestCountsOut(BaseModel):
+    total_ratings: int
+    train_ratings: int
+    test_ratings: int
+    test_positives: int
+    test_negatives: int
+
+
+class BacktestMetricsOut(BaseModel):
+    ndcg_at_10: float
+    recall_at_20: float
+    brier: float
+    ece: float
+
+
+class BacktestResponse(BaseModel):
+    session_id: str
+    schema_version: str
+    model: str
+    generated_at: datetime
+    config: BacktestConfigOut
+    artifact_versions: dict[str, str | None]
+    counts: BacktestCountsOut
+    metrics: BacktestMetricsOut
+
+
 class FeedbackIn(StrictModel):
     tmdb_id: int = Field(gt=0)
     action: Literal["seen", "not_interested"]

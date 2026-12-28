@@ -4,6 +4,19 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from letty.evaluation.backtest import (
+    BACKTEST_HOLDOUT_FRACTION,
+    BACKTEST_MIN_RATINGS,
+    BACKTEST_MODEL,
+    BACKTEST_SCHEMA_VERSION,
+    InAppBacktestConfig,
+    InAppBacktestCounts,
+    InAppBacktestMetrics,
+    InAppBacktestResult,
+    backtest_fingerprint,
+    run_backtest,
+    run_in_app_backtest,
+)
 from letty.evaluation.benchmark import (
     EVALUATION_SCHEMA_VERSION,
     LIKE_RATING_THRESHOLD,
@@ -121,13 +134,24 @@ __all__ = [
     "latency_percentile",
     "run_release_gates",
     "write_gate_report",
+    "BACKTEST_HOLDOUT_FRACTION",
+    "BACKTEST_MIN_RATINGS",
+    "BACKTEST_MODEL",
+    "BACKTEST_SCHEMA_VERSION",
+    "InAppBacktestConfig",
+    "InAppBacktestCounts",
+    "InAppBacktestMetrics",
+    "InAppBacktestResult",
+    "backtest_fingerprint",
     "brier_score",
     "ece",
     "evaluate_offline_benchmark",
     "expected_calibration_error",
     "ndcg_at_k",
     "recall_at_k",
+    "run_backtest",
     "run_benchmark",
+    "run_in_app_backtest",
     "run_offline_benchmark",
     "split_user_holdout",
 ]

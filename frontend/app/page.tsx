@@ -4,16 +4,22 @@ import { useState } from "react";
 import {
   confirmMatches,
   createSession,
+  getBacktest,
   getMatches,
   getRecommendations,
   getSession,
   submitFeedback,
   uploadNormalizedRows,
+  type BacktestResponse,
   type MatchItem,
   type RecommendationItem,
   type Session,
 } from "@/lib/api";
 import { parseLetterboxdExport, type NormalizedExport } from "@/lib/letterboxd";
+
+function formatMetric(value: number): string {
+  return value.toFixed(3);
+}
 
 export default function Home() {
   const [file, setFile] = useState<File | null>(null);
@@ -29,11 +35,15 @@ export default function Home() {
   const [recommendations, setRecommendations] = useState<RecommendationItem[]>([]);
   const [feedbackRatings, setFeedbackRatings] = useState<Record<number, number>>({});
   const [unavailablePosters, setUnavailablePosters] = useState<Record<number, true>>({});
+  const [backtest, setBacktest] = useState<BacktestResponse | null>(null);
+  const [backtestError, setBacktestError] = useState("");
 
   async function handleUpload() {
     if (!file) return;
     setError("");
     setParsed(null);
+    setBacktest(null);
+    setBacktestError("");
     setUploading(true);
     setStatus("Parsing export locally...");
     setProgress(0.05);
@@ -52,7 +62,7 @@ export default function Home() {
       setStatus(
         `Uploaded ${result.counts.rated ?? parsedExport.ratings.length} ratings and ${result.counts.seen ?? parsedExport.watched.length} watched rows.`,
       );
-      await pollUntilMatched(session.id);
+      await pollUntilMatched(session.id, parsedExport.ratings.length);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not import export.");
       setStatus("");
@@ -61,7 +71,7 @@ export default function Home() {
     }
   }
 
-  async function pollUntilMatched(sessionId: string) {
+  async function pollUntilMatched(sessionId: string, ratingTotal: number) {
     for (let attempt = 0; attempt < 30; attempt += 1) {
       await new Promise((resolve) => window.setTimeout(resolve, 500));
       const current = await getSession(sessionId);
@@ -78,11 +88,8 @@ export default function Home() {
         setMatchItems([]);
         const response = await getMatches(sessionId);
         setUnsupportedItems(response.unsupported_items);
-        if (current.status === "ready") {
-          await loadRecommendations(sessionId);
-        } else {
-          setStatus("Matching complete.");
-        }
+        await loadRecommendations(sessionId);
+        await loadBacktest(sessionId, ratingTotal);
         return;
       }
       if (current.status === "failed") {
@@ -115,6 +122,7 @@ export default function Home() {
       setSelections({});
       if (response.items.length === 0) {
         await loadRecommendations(session.id);
+        await loadBacktest(session.id, ratingCount);
       } else {
         setStatus(`${response.items.length} film match(es) still need review.`);
       }
@@ -142,6 +150,24 @@ export default function Home() {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not load recommendations.");
       setStatus("");
+    }
+  }
+
+  async function loadBacktest(sessionId: string, ratingTotal: number) {
+    if (ratingTotal < 30) {
+      setBacktest(null);
+      setBacktestError("");
+      return;
+    }
+    setBacktestError("");
+    try {
+      const response = await getBacktest(sessionId);
+      setBacktest(response);
+    } catch (caught) {
+      setBacktest(null);
+      setBacktestError(
+        caught instanceof Error ? caught.message : "Could not load backtest.",
+      );
     }
   }
 
@@ -195,6 +221,8 @@ export default function Home() {
             onChange={(event) => {
               setFile(event.target.files?.[0] ?? null);
               setParsed(null);
+              setBacktest(null);
+              setBacktestError("");
               setStatus("");
               setError("");
               setProgress(0);
@@ -310,6 +338,48 @@ export default function Home() {
             >
               Confirm selected matches
             </button>
+          </section>
+        )}
+
+        {backtestError && !backtest && (
+          <p className="backtest-note" role="status">{backtestError}</p>
+        )}
+        {backtest && (
+          <section className="backtest" aria-labelledby="backtest-heading">
+            <div className="matches-heading">
+              <div>
+                <p className="eyebrow">In-app backtest</p>
+                <h2 id="backtest-heading">Held-out evaluation</h2>
+              </div>
+              <span>
+                {backtest.counts.test_ratings} of {backtest.counts.total_ratings} ratings hidden
+              </span>
+            </div>
+            <p className="backtest-note">
+              A stratified {Math.round(backtest.config.holdout_fraction * 100)}% holdout
+              ({backtest.counts.test_positives} positive, {backtest.counts.test_negatives} negative)
+              was hidden from the calibrated content model, which trained on the other{" "}
+              {backtest.counts.train_ratings} ratings. Ranking metrics reward ordering at least
+              3.5★ films higher; Brier and ECE measure probability calibration (lower is better).
+            </p>
+            <dl className="backtest-metrics">
+              <div>
+                <dt>NDCG@10</dt>
+                <dd>{formatMetric(backtest.metrics.ndcg_at_10)}</dd>
+              </div>
+              <div>
+                <dt>Recall@20</dt>
+                <dd>{formatMetric(backtest.metrics.recall_at_20)}</dd>
+              </div>
+              <div>
+                <dt>Brier</dt>
+                <dd>{formatMetric(backtest.metrics.brier)}</dd>
+              </div>
+              <div>
+                <dt>ECE</dt>
+                <dd>{formatMetric(backtest.metrics.ece)}</dd>
+              </div>
+            </dl>
           </section>
         )}
 

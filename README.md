@@ -32,6 +32,7 @@ Main backend areas:
 - `modeling/content.py`: nested-CV logistic content model and isotonic calibration.
 - `modeling/hybrid.py`: regularized hybrid stacker and nested-CV inputs.
 - `candidates.py`, `recommendations.py`: candidate generation, ranking, evidence, persistence, and feedback.
+- `evaluation/`, `backtest.py`: offline benchmarks, release gates, and persisted in-app holdout backtests.
 - `jobs.py`: inline and RQ job orchestration.
 
 ## Running locally
@@ -170,6 +171,7 @@ install, typecheck, lint, tests, and production build.
 - `GET /sessions/{session_id}/matches`: list ambiguous or unmatched review items.
 - `POST /sessions/{session_id}/matches`: confirm one or more stored TMDB candidates.
 - `GET /sessions/{session_id}/recommendations`: return or build the latest top-20 run.
+- `GET /sessions/{session_id}/backtest`: return or build the persisted stratified 20% holdout backtest for users with ≥30 usable ratings.
 - `POST /sessions/{session_id}/feedback`: set `seen` or `not_interested` for a recommendation.
 
 Session status is:

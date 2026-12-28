@@ -578,3 +578,96 @@ def test_feedback_errors_and_validation(
     with _session_factory(client)() as db:
         rows = db.scalars(select(Recommendation)).all()
         assert all(row.feedback is None for row in rows)
+
+
+def test_backtest_reports_stratified_holdout_and_persists_result(
+    make_client: Any, catalogue: LoadedCatalogue
+) -> None:
+    client = make_client(
+        catalogue=catalogue,
+        reliability_curve=ReliabilityCurve.identity(),
+    )
+    session_id = _seed_session(client, _user_specs())
+
+    response = client.get(f"/sessions/{session_id}/backtest")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["session_id"] == session_id
+    assert body["schema_version"] == "in-app-backtest-v1"
+    assert body["model"] == "content_only"
+    assert body["artifact_versions"] == {"catalogue": "cat-api-v1"}
+    assert body["config"]["holdout_fraction"] == 0.2
+    assert body["config"]["min_ratings"] == 30
+    assert body["counts"] == {
+        "total_ratings": 30,
+        "train_ratings": 24,
+        "test_ratings": 6,
+        "test_positives": 3,
+        "test_negatives": 3,
+    }
+    metrics = body["metrics"]
+    assert 0.0 <= metrics["ndcg_at_10"] <= 1.0
+    assert 0.0 <= metrics["recall_at_20"] <= 1.0
+    assert 0.0 <= metrics["brier"] <= 1.0
+    assert 0.0 <= metrics["ece"] <= 1.0
+    assert body["generated_at"]
+
+    with _session_factory(client)() as db:
+        session = db.get(SessionRecord, session_id)
+        assert session is not None
+        assert session.status == "matched"
+        stored = session.metadata_json["backtest"]
+        assert stored["metrics"] == metrics
+        assert stored["counts"] == body["counts"]
+        assert stored["fingerprint"]
+
+    cached = client.get(f"/sessions/{session_id}/backtest")
+    assert cached.status_code == 200
+    assert cached.json() == body
+
+
+def test_backtest_requires_30_usable_ratings(
+    make_client: Any, catalogue: LoadedCatalogue
+) -> None:
+    client = make_client(
+        catalogue=catalogue,
+        reliability_curve=ReliabilityCurve.identity(),
+    )
+    # 15 + 14 mapped ratings plus one external (unmapped) rating: only 29 are usable.
+    session_id = _seed_session(
+        client, _user_specs(positives=15, negatives=14, extras=True)
+    )
+
+    response = client.get(f"/sessions/{session_id}/backtest")
+    assert response.status_code == 422
+    body = response.json()
+    assert body["reason"] == "too_few_ratings"
+    assert "30" in body["detail"]
+    assert "29" in body["detail"]
+
+    with _session_factory(client)() as db:
+        session = db.get(SessionRecord, session_id)
+        assert session is not None
+        assert "backtest" not in session.metadata_json
+
+
+def test_backtest_rejects_unready_sessions_and_missing_session(
+    make_client: Any, catalogue: LoadedCatalogue
+) -> None:
+    client = make_client(
+        catalogue=catalogue,
+        reliability_curve=ReliabilityCurve.identity(),
+    )
+    missing = client.get("/sessions/does-not-exist/backtest")
+    assert missing.status_code == 404
+
+    created = client.post("/sessions")
+    assert created.status_code == 201
+    not_ready = client.get(f"/sessions/{created.json()['id']}/backtest")
+    assert not_ready.status_code == 409
+    assert "not ready" in not_ready.json()["detail"]
+
+    review_id = _seed_session(client, _user_specs(), status="needs_review")
+    needs_review = client.get(f"/sessions/{review_id}/backtest")
+    assert needs_review.status_code == 409
+    assert "resolve ambiguous or unmatched" in needs_review.json()["detail"]

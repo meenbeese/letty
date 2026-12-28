@@ -96,6 +96,41 @@ export type FeedbackResponse = {
   rating: number | null;
 };
 
+export type BacktestConfig = {
+  holdout_fraction: number;
+  min_ratings: number;
+  seed: number;
+  ndcg_k: number;
+  recall_k: number;
+  ece_bins: number;
+};
+
+export type BacktestCounts = {
+  total_ratings: number;
+  train_ratings: number;
+  test_ratings: number;
+  test_positives: number;
+  test_negatives: number;
+};
+
+export type BacktestMetrics = {
+  ndcg_at_10: number;
+  recall_at_20: number;
+  brier: number;
+  ece: number;
+};
+
+export type BacktestResponse = {
+  session_id: string;
+  schema_version: string;
+  model: string;
+  generated_at: string;
+  config: BacktestConfig;
+  artifact_versions: Record<string, string | null>;
+  counts: BacktestCounts;
+  metrics: BacktestMetrics;
+};
+
 export function createSession(): Promise<Session> {
   return requestJson<Session>("/sessions", { method: "POST" });
 }
@@ -156,6 +191,10 @@ export function getRecommendations(
   return requestJson<RecommendationsResponse>(
     `/sessions/${sessionId}/recommendations`,
   );
+}
+
+export function getBacktest(sessionId: string): Promise<BacktestResponse> {
+  return requestJson<BacktestResponse>(`/sessions/${sessionId}/backtest`);
 }
 
 export function submitFeedback(

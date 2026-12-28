@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy.orm import Session
 
 from letty.artifacts import ArtifactError
+from letty.backtest import get_or_build_session_backtest
 from letty.candidates import CandidatePoolConfig
 from letty.catalogue import LoadedCatalogue, load_catalogue_artifact
 from letty.cf import LoadedSvdppItemFactors, load_svdpp_item_factors
@@ -30,6 +31,7 @@ from letty.recommendations import (
     latest_recommendation_run,
 )
 from letty.schemas import (
+    BacktestResponse,
     ConfirmMatchesIn,
     FeedbackIn,
     FeedbackOut,
@@ -309,6 +311,34 @@ def get_recommendations(
             candidate_config=candidate_config,
         )
     return _recommendations_response(session, run)
+
+
+@router.get("/{session_id}/backtest", response_model=BacktestResponse)
+def get_backtest(
+    session_id: str,
+    request: Request,
+    db: DbDep,
+) -> BacktestResponse:
+    session = get_session(db, session_id)
+    if session.status == "needs_review":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="resolve ambiguous or unmatched films before requesting a backtest",
+        )
+    if session.status not in {"matched", "ready"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"session is not ready for backtesting (status: {session.status})",
+        )
+    catalogue = _catalogue(request)
+    curve = _reliability_curve(request)
+    report = get_or_build_session_backtest(
+        db,
+        session,
+        catalogue=catalogue,
+        reliability_curve=curve,
+    )
+    return BacktestResponse.model_validate({**report, "session_id": session.id})
 
 
 @router.post("/{session_id}/feedback", response_model=FeedbackOut)
