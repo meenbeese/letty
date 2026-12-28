@@ -54,7 +54,7 @@ def _fit_stacker(
     seed: int,
 ) -> LogisticRegression:
     model = LogisticRegression(
-        C=c,
+        alpha=1.0 / c,
         l1_ratio=0.0,
         solver="lbfgs",
         max_iter=2000,

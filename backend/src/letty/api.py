@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal, cast
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
@@ -93,6 +93,11 @@ def _svdpp_item_factors(request: Request) -> LoadedSvdppItemFactors | None:
         return None
 
 
+DbDep = Annotated[Session, Depends(get_db)]
+SettingsDep = Annotated[Settings, Depends(_settings)]
+TmdbClientDep = Annotated[TmdbClient | None, Depends(_tmdb_client)]
+
+
 def _recommendations_response(
     session: SessionRecord, run: RecommendationRun | None
 ) -> RecommendationsResponse:
@@ -129,7 +134,7 @@ def _recommendations_response(
 
 
 @router.post("", response_model=SessionOut, status_code=status.HTTP_201_CREATED)
-def create_session(db: Session = Depends(get_db)) -> SessionRecord:
+def create_session(db: DbDep) -> SessionRecord:
     session = SessionRecord()
     db.add(session)
     db.commit()
@@ -138,7 +143,7 @@ def create_session(db: Session = Depends(get_db)) -> SessionRecord:
 
 
 @router.get("/{session_id}", response_model=SessionOut)
-def read_session(session_id: str, db: Session = Depends(get_db)) -> SessionRecord:
+def read_session(session_id: str, db: DbDep) -> SessionRecord:
     return get_session(db, session_id)
 
 
@@ -147,9 +152,9 @@ def upload_ratings(
     session_id: str,
     payload: UploadRatingsIn,
     response: Response,
-    db: Session = Depends(get_db),
-    settings: Settings = Depends(_settings),
-    tmdb_client: TmdbClient | None = Depends(_tmdb_client),
+    db: DbDep,
+    settings: SettingsDep,
+    tmdb_client: TmdbClientDep,
 ) -> UploadResponse:
     session = get_session(db, session_id)
     counts, completed = upload_and_match(
@@ -164,7 +169,7 @@ def upload_ratings(
 
 
 @router.get("/{session_id}/matches", response_model=MatchesResponse)
-def list_matches(session_id: str, db: Session = Depends(get_db)) -> MatchesResponse:
+def list_matches(session_id: str, db: DbDep) -> MatchesResponse:
     session = get_session(db, session_id)
     return MatchesResponse(
         session=SessionOut.model_validate(session),
@@ -179,7 +184,7 @@ def search_session_matches(
     session_id: str,
     payload: MatchSearchIn,
     request: Request,
-    db: Session = Depends(get_db),
+    db: DbDep,
 ) -> MatchesResponse:
     session = get_session(db, session_id)
     tmdb_client = _tmdb_client(request)
@@ -201,7 +206,7 @@ def search_session_matches(
 def ignore_session_match(
     session_id: str,
     payload: IgnoreMatchIn,
-    db: Session = Depends(get_db),
+    db: DbDep,
 ) -> MatchesResponse:
     session = get_session(db, session_id)
     counts = ignore_review_film(db, session, payload)
@@ -215,7 +220,7 @@ def ignore_session_match(
 
 @router.post("/{session_id}/matches", response_model=MatchesResponse)
 def confirm_session_matches(
-    session_id: str, payload: ConfirmMatchesIn, db: Session = Depends(get_db)
+    session_id: str, payload: ConfirmMatchesIn, db: DbDep
 ) -> MatchesResponse:
     session = get_session(db, session_id)
     counts = confirm_matches(db, session, payload)
@@ -232,19 +237,19 @@ def get_recommendations(
     session_id: str,
     request: Request,
     response: Response,
-    db: Session = Depends(get_db),
-    settings: Settings = Depends(_settings),
-    genres: list[str] | None = Query(default=None),
-    languages: list[str] | None = Query(default=None),
-    certifications: list[str] | None = Query(default=None),
-    year_min: int | None = Query(default=None, ge=1870, le=2100),
-    year_max: int | None = Query(default=None, ge=1870, le=2100),
-    runtime_min: int | None = Query(default=None, ge=1, le=600),
-    runtime_max: int | None = Query(default=None, ge=1, le=600),
+    db: DbDep,
+    settings: SettingsDep,
+    genres: Annotated[list[str] | None, Query()] = None,
+    languages: Annotated[list[str] | None, Query()] = None,
+    certifications: Annotated[list[str] | None, Query()] = None,
+    year_min: Annotated[int | None, Query(ge=1870, le=2100)] = None,
+    year_max: Annotated[int | None, Query(ge=1870, le=2100)] = None,
+    runtime_min: Annotated[int | None, Query(ge=1, le=600)] = None,
+    runtime_max: Annotated[int | None, Query(ge=1, le=600)] = None,
 ) -> RecommendationsResponse:
     session = get_session(db, session_id)
     candidate_config = CandidatePoolConfig(
-        genres=tuple(genres or()),
+        genres=tuple(genres or ()),
         languages=tuple(languages or()),
         certifications=tuple(certifications or()),
         year_min=year_min,
@@ -310,7 +315,7 @@ def get_recommendations(
 def submit_feedback(
     session_id: str,
     payload: FeedbackIn,
-    db: Session = Depends(get_db),
+    db: DbDep,
 ) -> FeedbackOut:
     session = get_session(db, session_id)
     recommendation = apply_recommendation_feedback(

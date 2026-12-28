@@ -5,7 +5,7 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Any, Literal, Protocol
 
-import httpx
+import httpx2
 
 from letty.config import Settings
 
@@ -265,7 +265,7 @@ class LiveTmdbClient:
         base_url: str = "https://api.themoviedb.org/3",
         timeout: float = 10.0,
         max_attempts: int = 3,
-        transport: httpx.BaseTransport | None = None,
+        transport: httpx2.BaseTransport | None = None,
     ) -> None:
         if auth_mode not in {"bearer", "api_key"}:
             raise ValueError("auth_mode must be 'bearer' or 'api_key'")
@@ -293,11 +293,11 @@ class LiveTmdbClient:
             params["api_key"] = self._credential
         return params
 
-    def _client(self) -> httpx.Client:
+    def _client(self) -> httpx2.Client:
         headers = {"Accept": "application/json"}
         if self._auth_mode == "bearer":
             headers["Authorization"] = f"Bearer {self._credential}"
-        return httpx.Client(
+        return httpx2.Client(
             base_url=self._base_url,
             timeout=self._timeout,
             transport=self._transport,
@@ -424,7 +424,7 @@ class LiveTmdbClient:
             for attempt in range(1, self._max_attempts + 1):
                 try:
                     response = client.get(path, params=params)
-                except httpx.HTTPError as exc:
+                except httpx2.HTTPError as exc:
                     last_error = exc
                     if attempt < self._max_attempts:
                         time.sleep(0.25 * 2 ** (attempt - 1))

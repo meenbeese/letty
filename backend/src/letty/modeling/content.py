@@ -112,8 +112,8 @@ def _fit_logistic(
     X: sparse.csr_matrix, y: NDArray[np.int64], *, c: float, seed: int
 ) -> LogisticRegression:
     model = LogisticRegression(
-        C=c,
-        l1_ratio=0.0,  # explicit L2; sklearn >= 1.8 uses l1_ratio=0 for pure L2
+        alpha=1.0 / c,  # sklearn >= 1.10 replaced inverse strength C with alpha=1/C
+        l1_ratio=0.0,  # explicit L2
         solver="lbfgs",
         max_iter=2000,
         tol=1e-7,

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-import httpx
+import httpx2
 import pytest
 
 from letty.config import Settings
@@ -24,11 +24,11 @@ def test_live_client_requires_token() -> None:
 
 
 def test_search_movies_parses_candidates_without_exact_year_filter() -> None:
-    seen_requests: list[httpx.Request] = []
+    seen_requests: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen_requests.append(request)
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "results": [
@@ -52,7 +52,7 @@ def test_search_movies_parses_candidates_without_exact_year_filter() -> None:
             },
         )
 
-    client = LiveTmdbClient("token", base_url="https://tmdb.test/3", transport=httpx.MockTransport(handler))
+    client = LiveTmdbClient("token", base_url="https://tmdb.test/3", transport=httpx2.MockTransport(handler))
     results = client.search_movies("Dune", 2021)
     assert len(results) == 1
     dune = results[0]
@@ -71,16 +71,16 @@ def test_search_movies_parses_candidates_without_exact_year_filter() -> None:
 
 
 def test_search_movies_with_v3_api_key_sends_query_param() -> None:
-    seen_requests: list[httpx.Request] = []
+    seen_requests: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen_requests.append(request)
-        return httpx.Response(200, json={"results": []})
+        return httpx2.Response(200, json={"results": []})
 
     client = LiveTmdbClient(
         "v3-key",
         auth_mode="api_key",
-        transport=httpx.MockTransport(handler),
+        transport=httpx2.MockTransport(handler),
     )
     assert client.auth_mode == "api_key"
     assert client.search_movies("Dune", 2021) == []
@@ -102,14 +102,14 @@ def test_build_tmdb_client_prefers_bearer_then_falls_back_to_api_key() -> None:
 
 
 def test_error_messages_do_not_leak_credentials() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError(f"failed calling {request.url}")
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError(f"failed calling {request.url}")
 
     client = LiveTmdbClient(
         "super-secret-key",
         auth_mode="api_key",
         max_attempts=1,
-        transport=httpx.MockTransport(handler),
+        transport=httpx2.MockTransport(handler),
     )
     with pytest.raises(TmdbUpstreamError) as exc_info:
         client.search_movies("Dune", 2021)
@@ -119,14 +119,14 @@ def test_error_messages_do_not_leak_credentials() -> None:
 def test_search_movies_retries_rate_limit_then_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
     attempts = {"count": 0}
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         attempts["count"] += 1
         if attempts["count"] == 1:
-            return httpx.Response(429, headers={"Retry-After": "0"})
-        return httpx.Response(200, json={"results": []})
+            return httpx2.Response(429, headers={"Retry-After": "0"})
+        return httpx2.Response(200, json={"results": []})
 
     monkeypatch.setattr("letty.tmdb.time.sleep", lambda _seconds: None)
-    client = LiveTmdbClient("token", transport=httpx.MockTransport(handler))
+    client = LiveTmdbClient("token", transport=httpx2.MockTransport(handler))
     assert client.search_movies("Anything", None) == []
     assert attempts["count"] == 2
 
@@ -134,12 +134,12 @@ def test_search_movies_retries_rate_limit_then_succeeds(monkeypatch: pytest.Monk
 def test_search_movies_raises_after_exhausting_retries(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = {"count": 0}
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         calls["count"] += 1
-        return httpx.Response(503)
+        return httpx2.Response(503)
 
     monkeypatch.setattr("letty.tmdb.time.sleep", lambda _seconds: None)
-    client = LiveTmdbClient("token", max_attempts=2, transport=httpx.MockTransport(handler))
+    client = LiveTmdbClient("token", max_attempts=2, transport=httpx2.MockTransport(handler))
     with pytest.raises(TmdbUpstreamError):
         client.search_movies("Anything", 2020)
     assert calls["count"] == 2
@@ -148,7 +148,7 @@ def test_search_movies_raises_after_exhausting_retries(monkeypatch: pytest.Monke
 def test_invalid_json_and_payload_raise_upstream_error() -> None:
     bad_json = LiveTmdbClient(
         "token",
-        transport=httpx.MockTransport(lambda _r: httpx.Response(200, content=json.dumps([]))),
+        transport=httpx2.MockTransport(lambda _r: httpx2.Response(200, content=json.dumps([]))),
     )
     with pytest.raises(TmdbUpstreamError):
         bad_json.search_movies("Dune", 2021)
@@ -156,7 +156,7 @@ def test_invalid_json_and_payload_raise_upstream_error() -> None:
     forbidden = LiveTmdbClient(
         "token",
         max_attempts=1,
-        transport=httpx.MockTransport(lambda _r: httpx.Response(401, json={"status_message": "bad"})),
+        transport=httpx2.MockTransport(lambda _r: httpx2.Response(401, json={"status_message": "bad"})),
     )
     with pytest.raises(TmdbUpstreamError):
         forbidden.search_movies("Dune", 2021)
@@ -217,16 +217,16 @@ def _detail_payload() -> dict[str, object]:
 
 
 def test_movie_details_fetches_feature_fields_and_parses_them() -> None:
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx.Response(200, json=_detail_payload())
+        return httpx2.Response(200, json=_detail_payload())
 
     client = LiveTmdbClient(
         "token",
         base_url="https://tmdb.test/3",
-        transport=httpx.MockTransport(handler),
+        transport=httpx2.MockTransport(handler),
     )
     details = client.movie_details(438631)
     assert details.tmdb_id == 438631
@@ -293,16 +293,16 @@ def test_movie_details_raises_a_distinct_error_for_deleted_tmdb_records() -> Non
     client = LiveTmdbClient(
         "token",
         max_attempts=1,
-        transport=httpx.MockTransport(lambda _request: httpx.Response(404)),
+        transport=httpx2.MockTransport(lambda _request: httpx2.Response(404)),
     )
     with pytest.raises(TmdbNotFoundError, match="resource not found"):
         client.movie_details(12345)
 
 
 def test_discover_movie_ids_paginates_dedupes_and_honours_limits() -> None:
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         assert request.url.path == "/3/discover/movie"
         assert request.url.params["vote_count.gte"] == "50"
@@ -310,7 +310,7 @@ def test_discover_movie_ids_paginates_dedupes_and_honours_limits() -> None:
         assert request.url.params["include_adult"] == "false"
         page = int(request.url.params["page"])
         if page == 1:
-            return httpx.Response(
+            return httpx2.Response(
                 200,
                 json={
                     "page": 1,
@@ -318,14 +318,14 @@ def test_discover_movie_ids_paginates_dedupes_and_honours_limits() -> None:
                     "results": [{"id": 2}, {"id": 1}, {"id": 2}, {"id": "bad"}],
                 },
             )
-        return httpx.Response(
+        return httpx2.Response(
             200, json={"page": 2, "total_pages": 2, "results": [{"id": 3}, {"id": True}]}
         )
 
     client = LiveTmdbClient(
         "token",
         base_url="https://tmdb.test/3",
-        transport=httpx.MockTransport(handler),
+        transport=httpx2.MockTransport(handler),
     )
     assert client.discover_movie_ids(50, max_pages=5) == [2, 1, 3]
     assert [int(r.url.params["page"]) for r in requests] == [1, 2]
@@ -333,8 +333,8 @@ def test_discover_movie_ids_paginates_dedupes_and_honours_limits() -> None:
     limited_client = LiveTmdbClient(
         "token",
         base_url="https://tmdb.test/3",
-        transport=httpx.MockTransport(
-            lambda _r: httpx.Response(200, json={"total_pages": 5, "results": [{"id": 9}]})
+        transport=httpx2.MockTransport(
+            lambda _r: httpx2.Response(200, json={"total_pages": 5, "results": [{"id": 9}]})
         ),
     )
     assert limited_client.discover_movie_ids(50, max_pages=1) == [9]
@@ -347,19 +347,19 @@ def test_discover_movie_ids_paginates_dedupes_and_honours_limits() -> None:
 def test_discover_movie_ids_rejects_missing_results_array() -> None:
     client = LiveTmdbClient(
         "token",
-        transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"total_pages": 1})),
+        transport=httpx2.MockTransport(lambda _r: httpx2.Response(200, json={"total_pages": 1})),
     )
     with pytest.raises(TmdbUpstreamError, match="no results array"):
         client.discover_movie_ids(50)
 
 
 def test_similar_and_recommendation_ids_parse_dedupe_and_validate() -> None:
-    requests: list[httpx.Request] = []
-    api_key_requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
+    api_key_requests: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "results": [
@@ -376,7 +376,7 @@ def test_similar_and_recommendation_ids_parse_dedupe_and_validate() -> None:
     client = LiveTmdbClient(
         "token",
         base_url="https://tmdb.test/3",
-        transport=httpx.MockTransport(handler),
+        transport=httpx2.MockTransport(handler),
     )
     assert client.similar_movie_ids(1) == [2, 1]
     assert client.recommendation_movie_ids(1) == [2, 1]
@@ -387,14 +387,14 @@ def test_similar_and_recommendation_ids_parse_dedupe_and_validate() -> None:
     assert all(r.url.params["language"] == "en-US" for r in requests)
     assert all("Authorization" in r.headers for r in requests)
 
-    def api_key_handler(request: httpx.Request) -> httpx.Response:
+    def api_key_handler(request: httpx2.Request) -> httpx2.Response:
         api_key_requests.append(request)
-        return httpx.Response(200, json={"results": []})
+        return httpx2.Response(200, json={"results": []})
 
     keyed_client = LiveTmdbClient(
         "v3-key",
         auth_mode="api_key",
-        transport=httpx.MockTransport(api_key_handler),
+        transport=httpx2.MockTransport(api_key_handler),
     )
     assert keyed_client.similar_movie_ids(1) == []
     assert api_key_requests[0].url.params["api_key"] == "v3-key"
@@ -408,7 +408,7 @@ def test_similar_and_recommendation_ids_parse_dedupe_and_validate() -> None:
 def test_related_movie_ids_rejects_missing_results_array() -> None:
     client = LiveTmdbClient(
         "token",
-        transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={})),
+        transport=httpx2.MockTransport(lambda _r: httpx2.Response(200, json={})),
     )
     with pytest.raises(TmdbUpstreamError, match="no results array"):
         client.similar_movie_ids(1)
