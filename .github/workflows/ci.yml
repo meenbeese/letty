@@ -11,6 +11,20 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      LETTY_TEST_REDIS_URL: redis://localhost:6379/15
+      # Optional: add a LETTY_TMDB_BEARER_TOKEN repository secret to enable the live TMDB smoke test.
+      LETTY_TMDB_BEARER_TOKEN: ${{ secrets.LETTY_TMDB_BEARER_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -19,7 +33,7 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check src tests
       - run: uv run mypy src
-      - run: uv run pytest
+      - run: uv run pytest -rs
 
   frontend:
     runs-on: ubuntu-latest

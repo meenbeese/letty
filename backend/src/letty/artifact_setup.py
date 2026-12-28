@@ -7,12 +7,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from letty.artifacts import ArtifactStore, FileSystemArtifactStore, S3ArtifactStore
-from letty.catalogue import CatalogueConfig, build_catalogue_artifact, load_catalogue_artifact
+from letty.catalogue import build_catalogue_artifact, load_catalogue_artifact
 from letty.cf import build_svdpp_item_factors_artifact, load_movielens_dataset
 from letty.config import Settings
 from letty.modeling.calibration import publish_reliability_curve
 from letty.modeling.calibration_builder import build_reliability_curve_from_movielens
 from letty.tmdb import build_tmdb_client
+from letty.tmdb_cache import catalogue_config_from_settings
 
 
 def _artifact_store(settings: Settings) -> ArtifactStore:
@@ -84,7 +85,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     catalogue_manifest = build_catalogue_artifact(
         store,
         tmdb_client,
-        config=CatalogueConfig(
+        config=catalogue_config_from_settings(
+            settings,
             vote_floor=args.vote_floor,
             max_discover_pages=args.max_discover_pages,
             edge_source_ids=(),

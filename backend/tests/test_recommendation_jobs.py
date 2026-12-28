@@ -587,3 +587,121 @@ def test_worker_loads_catalogue_artifact_from_settings(tmp_path: Path) -> None:
         assert run.metadata_json["catalogue_version"] == "cat-jobs-v1"
         assert db.scalars(select(Recommendation)).all()
     engine.dispose()
+
+
+def _redis_connection() -> Any:
+    import os
+
+    from redis import Redis
+    from redis.exceptions import RedisError
+
+    redis_url = os.environ.get("LETTY_TEST_REDIS_URL", "redis://localhost:6379/15")
+    connection = Redis.from_url(
+        redis_url,
+        socket_connect_timeout=0.5,
+        socket_timeout=5,
+    )
+    try:
+        connection.ping()
+    except RedisError as exc:
+        connection.close()
+        pytest.skip(f"Redis integration server unavailable at {redis_url}: {exc}")
+    connection.flushdb()
+    return connection, redis_url
+
+
+@pytest.mark.redis_integration
+def test_real_redis_rq_enqueue_stores_matching_job() -> None:
+    from rq import Queue
+
+    from letty.config import Settings
+
+    connection, redis_url = _redis_connection()
+    try:
+        settings = Settings(
+            _env_file=None,
+            environment="test",
+            queue_mode="rq",
+            redis_url=redis_url,
+        )
+        jobs.enqueue_matching("session-match-redis", settings)
+        queue = Queue(
+            jobs.QUEUE_NAME,
+            connection=connection,
+            default_timeout=jobs.JOB_TIMEOUT_SECONDS,
+        )
+        assert queue.count == 1
+        queued = queue.get_jobs()
+        assert len(queued) == 1
+        assert queued[0].func_name == "letty.jobs.match_session_job"
+        assert tuple(queued[0].args) == ("session-match-redis",)
+    finally:
+        connection.flushdb()
+        connection.close()
+
+
+@pytest.mark.redis_integration
+def test_real_redis_rq_worker_processes_recommendation_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rq import Queue, SimpleWorker
+
+    from letty.modeling.calibration import publish_reliability_curve
+
+    connection, redis_url = _redis_connection()
+    try:
+        store = _write_catalogue(tmp_path)
+        publish_reliability_curve(
+            store,
+            ReliabilityCurve.identity(),
+            version="curve-redis-v1",
+            created_at=datetime.now(UTC),
+        )
+        database_url, session_id = _seed_file_session(
+            tmp_path, _user_specs(), status="scoring"
+        )
+        settings = Settings(
+            _env_file=None,
+            environment="test",
+            database_url=database_url,
+            queue_mode="rq",
+            redis_url=redis_url,
+            artifact_dir=store.root,
+            tmdb_api_key=None,
+            tmdb_bearer_token=None,
+            cors_origins="",
+        )
+        # The worker job builds Settings() itself; point it at this test's stack.
+        monkeypatch.setenv("LETTY_ENVIRONMENT", "test")
+        monkeypatch.setenv("LETTY_DATABASE_URL", database_url)
+        monkeypatch.setenv("LETTY_QUEUE_MODE", "rq")
+        monkeypatch.setenv("LETTY_REDIS_URL", redis_url)
+        monkeypatch.setenv("LETTY_ARTIFACT_DIR", str(store.root))
+        monkeypatch.setenv("LETTY_ARTIFACT_STORE", "filesystem")
+        monkeypatch.setenv("LETTY_TMDB_API_KEY", "")
+        monkeypatch.setenv("LETTY_TMDB_BEARER_TOKEN", "")
+        monkeypatch.setenv("LETTY_CORS_ORIGINS", "")
+
+        jobs.enqueue_recommendations(session_id, settings)
+        queue = Queue(
+            jobs.QUEUE_NAME,
+            connection=connection,
+            default_timeout=jobs.JOB_TIMEOUT_SECONDS,
+        )
+        assert queue.count == 1
+        queued = queue.get_jobs()
+        assert len(queued) == 1
+        assert queued[0].func_name == "letty.jobs.recommend_session_job"
+        assert tuple(queued[0].args) == (session_id,)
+
+        SimpleWorker([queue], connection=connection).work(burst=True)
+
+        assert queue.count == 0
+        status, error, runs = _query_session(database_url, session_id)
+        assert status == "ready"
+        assert error is None
+        assert len(runs) == 1
+        assert len(runs[0].recommendations) == 20
+    finally:
+        connection.flushdb()
+        connection.close()

@@ -9,6 +9,7 @@ normalized rows to the FastAPI backend.
 
 - [Technical specification](docs/TECHNICAL_SPEC.md)
 - [Milestones](docs/MILESTONES.md)
+- [Compliance, integration, and bias notes](docs/COMPLIANCE.md)
 
 ## Architecture
 
@@ -98,8 +99,22 @@ their details, and derives the reliability curve from nested out-of-fold predict
 100 eligible MovieLens users. Pass `--with-svdpp` to also train and publish the MovieLens SVD++
 item-factor artifact needed for CF and hybrid serving or evaluation. The catalogue build can
 make thousands of TMDB requests and may take a while. MovieLens Latest Small is suitable for
-local development, not as a production calibration source. Artifacts are written to
-`LETTY_ARTIFACT_DIR` (default: `backend/artifacts`).
+local development, not as a production calibration source; see
+[the MovieLens licence check](docs/COMPLIANCE.md#4-movielens-licence-check). Artifacts are
+written to `LETTY_ARTIFACT_DIR` (default: `backend/artifacts`).
+
+TMDB catalogue metadata is cached only in an expiry-limited artifact: `LETTY_TMDB_CACHE_DAYS`
+is bounded to 1–180 days (default 180). Refresh/purge expired TMDB catalogue versions with the
+operational job:
+
+```bash
+cd backend
+uv run python -m letty.tmdb_cache
+```
+
+Run it at least weekly (or schedule via cron); it is a no-op while the current artifact has more
+than seven days of validity and does not require a TMDB token in that case. It rebuilds the
+catalogue when missing, expiring, or expired, and deletes expired catalogue versions.
 
 ### Run the offline evaluation benchmark
 
@@ -160,8 +175,17 @@ uv run ruff check src tests
 uv run mypy src
 ```
 
+The default suite skips the live-service tests when their dependencies are absent:
+
+- **Redis/RQ integration:** start Redis and run
+  `LETTY_TEST_REDIS_URL=redis://localhost:6379/15 uv run pytest -m redis_integration -rs`
+  (CI runs these tests against a `redis:7-alpine` service).
+- **Live TMDB smoke test:** with a TMDB credential configured (environment or `.env`), run
+  `uv run pytest -m live_tmdb -rs` or `uv run python -m letty.tmdb_smoke`.
+
 The same backend and frontend checks run in `.github/workflows/ci.yml`. CI uses Bun for frontend
-install, typecheck, lint, tests, and production build.
+install, typecheck, lint, tests, and production build, and passes an optional
+`LETTY_TMDB_BEARER_TOKEN` secret to enable the live smoke test.
 
 ## API surface
 
@@ -231,10 +255,21 @@ Current artifact kinds:
 Catalogue and reliability artifacts have expiry limits. SVD++ item-factor artifacts are immutable
 and do not expire.
 
-## Data and attribution
+## Data, licence, and bias notes
 
-Letty uses TMDB data but is not endorsed or certified by TMDB. TMDB attribution and caching rules
-must be preserved. MovieLens data is loaded locally for offline artifact builds and is not bundled.
+Letty uses the TMDB API but is not endorsed or certified by TMDB. The frontend footer displays
+the TMDB logo and the notice **"This product uses the TMDB API but is not endorsed or certified by
+TMDB."** TMDB catalogue caches expire within 180 days and are refreshed/pruned by
+`python -m letty.tmdb_cache`. TMDB and MovieLens data are for non-commercial prototype use;
+commercial launch requires separate licences.
+
+MovieLens data is loaded locally from a user-provided directory for offline artifact builds and
+is not bundled or committed. Its GroupLens licence permits research use, requires citation and
+non-endorsement, and requires permission for commercial/revenue-bearing use. See
+[docs/COMPLIANCE.md](docs/COMPLIANCE.md) for the full TMDB cache/attribution audit, MovieLens
+licence check, and bias/selection-bias disclosure and monitoring notes.
 
 Raw Letterboxd ZIP/CSV data is not persisted. The API stores normalized rows and TMDB mappings;
-feedback is kept separately from user ratings.
+feedback is kept separately from user ratings. Predictions and backtests are conditioned on
+films the user rated, so selection bias is disclosed and monitored rather than treated as an
+unbiased view of future enjoyment.

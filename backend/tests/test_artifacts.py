@@ -543,3 +543,30 @@ def test_load_manifest_rejects_invalid_json_values() -> None:
         load_manifest_text('{"metadata": {"score": NaN}}')
     with pytest.raises(ValueError, match="must not contain Infinity"):
         load_manifest_text('{"metadata": {"score": Infinity}}')
+
+
+def test_filesystem_store_delete_removes_version_and_reports_missing(
+    store: FileSystemArtifactStore,
+) -> None:
+    _publish(store, version="v1")
+    assert store.delete("film_catalogue", "v1") is True
+    assert store.delete("film_catalogue", "v1") is False
+    with pytest.raises(ArtifactNotFoundError):
+        store.get_manifest("film_catalogue", "v1")
+    with pytest.raises(ArtifactValidationError):
+        store.delete("../bad", "v1")
+
+
+def test_s3_store_delete_removes_all_version_objects() -> None:
+    client = FakeS3Client()
+    store = S3ArtifactStore("letty-artifacts", prefix="offline", client=client)
+    store.publish(
+        kind="film_catalogue",
+        version="v1",
+        files={"films.json": b"{}", "edges.json": b"[]"},
+        created_at=CREATED,
+        expires_at=EXPIRES,
+    )
+    assert store.delete("film_catalogue", "v1") is True
+    assert client.objects == {}
+    assert store.delete("film_catalogue", "v1") is False

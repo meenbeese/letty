@@ -107,6 +107,8 @@ class ArtifactStore(Protocol):
 
     def verify(self, kind: str, version: str) -> ArtifactManifest: ...
 
+    def delete(self, kind: str, version: str) -> bool: ...
+
 
 class FileSystemArtifactStore:
     """Publish-once artifact store rooted at a local directory.
@@ -295,6 +297,33 @@ class FileSystemArtifactStore:
         if verify:
             self._verify_entry(entry, data)
         return data
+
+    def delete(self, kind: str, version: str) -> bool:
+        """Delete an artifact version, returning whether it existed.
+
+        Used by retention jobs for expired or superseded artifacts. Published artifacts stay
+        immutable while present; deleting is an explicit retention action.
+        """
+        kind = _require_kind(kind)
+        version = _require_version(version)
+        artifact_dir = self._artifact_dir(kind, version)
+        root = self._root.resolve()
+        if artifact_dir.exists():
+            resolved = artifact_dir.resolve()
+            if resolved.parent != (root / kind).resolve() or resolved.parent.parent != root:
+                raise ArtifactValidationError("artifact path escapes the artifact root")
+            if not resolved.is_dir():
+                raise ArtifactIntegrityError(
+                    f"artifact {kind!r} version {version!r} is not a directory"
+                )
+            try:
+                shutil.rmtree(resolved)
+            except OSError as exc:
+                raise ArtifactError(
+                    f"could not delete artifact {kind!r} version {version!r}: {exc}"
+                ) from exc
+            return True
+        return False
 
     def verify(self, kind: str, version: str) -> ArtifactManifest:
         manifest = self.get_manifest(kind, version)

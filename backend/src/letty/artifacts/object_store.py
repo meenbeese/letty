@@ -418,6 +418,54 @@ class S3ArtifactStore:
             self._verify_entry(entry, data)
         return manifest
 
+    def delete(self, kind: str, version: str) -> bool:
+        """Delete all objects for one artifact version, returning whether any existed."""
+        kind = _require_kind(kind)
+        version = _require_version(version)
+        prefix = f"{self._kind_prefix(kind)}{version}/"
+        keys: list[str] = []
+        continuation: str | None = None
+        while True:
+            kwargs: dict[str, Any] = {"Bucket": self.bucket, "Prefix": prefix}
+            if continuation is not None:
+                kwargs["ContinuationToken"] = continuation
+            try:
+                response = self._client.list_objects_v2(**kwargs)
+            except Exception as exc:
+                raise ArtifactError(
+                    f"could not list objects for artifact {kind!r} {version!r}: {exc}"
+                ) from exc
+            for item in response.get("Contents", []):
+                key = item.get("Key")
+                if isinstance(key, str) and key.startswith(prefix):
+                    keys.append(key)
+            if not response.get("IsTruncated"):
+                break
+            continuation = response.get("NextContinuationToken")
+            if not isinstance(continuation, str):
+                break
+        if not keys:
+            return False
+        try:
+            for start in range(0, len(keys), 1000):
+                batch = keys[start:start + 1000]
+                response = self._client.delete_objects(
+                    Bucket=self.bucket,
+                    Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True},
+                )
+                errors = response.get("Errors") if isinstance(response, dict) else None
+                if isinstance(errors, list) and errors:
+                    raise ArtifactError(
+                        f"could not delete artifact {kind!r} {version!r}: {errors[0]}"
+                    )
+        except ArtifactError:
+            raise
+        except Exception as exc:
+            raise ArtifactError(
+                f"could not delete artifact {kind!r} {version!r}: {exc}"
+            ) from exc
+        return True
+
     @staticmethod
     def _verify_entry(entry: ArtifactFile, data: bytes) -> None:
         if len(data) != entry.size_bytes:

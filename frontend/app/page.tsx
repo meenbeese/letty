@@ -361,6 +361,7 @@ export default function Home() {
               was hidden from the calibrated content model, which trained on the other{" "}
               {backtest.counts.train_ratings} ratings. Ranking metrics reward ordering at least
               3.5★ films higher; Brier and ECE measure probability calibration (lower is better).
+              These metrics reflect only films in your rated history, not unrated or future viewing.
             </p>
             <dl className="backtest-metrics">
               <div>
@@ -500,6 +501,31 @@ export default function Home() {
           </section>
         )}
       </section>
+      <footer className="site-footer">
+        <a
+          href="https://www.themoviedb.org"
+          target="_blank"
+          rel="noreferrer"
+          aria-label="The Movie Database (TMDB)"
+        >
+          {/* Official TMDB logo; keep it less prominent than the Letty wordmark. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/tmdb-logo.svg"
+            alt="TMDB"
+            className="tmdb-logo"
+            width={74}
+            height={53}
+          />
+        </a>
+        <div>
+          <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+          <p className="footer-note">
+            Recommendations and backtests are conditioned on films you rated; selection bias
+            and rating-scale differences are disclosed in the compliance notes.
+          </p>
+        </div>
+      </footer>
       </main>
     </>
   );

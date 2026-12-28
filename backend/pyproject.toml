@@ -39,6 +39,10 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+  "live_tmdb: live TMDB smoke test that requires real TMDB credentials (skipped when unset)",
+  "redis_integration: RQ/Redis integration test requiring a live Redis server (skipped when unreachable)",
+]
 
 [tool.ruff]
 line-length = 100

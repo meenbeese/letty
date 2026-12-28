@@ -727,6 +727,34 @@ p.backtest-note {
   margin: 5px 0 0;
 }
 
+.site-footer {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-top: 18px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fffefa;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+
+.site-footer p {
+  margin: 0;
+}
+
+.site-footer .footer-note {
+  margin-top: 4px;
+}
+
+.tmdb-logo {
+  display: block;
+  width: 58px;
+  height: auto;
+}
+
 @media (min-width: 900px) {
   .panel {
     padding-right: 8%;
@@ -1031,7 +1059,8 @@ p.backtest-note {
   }
 
   .recommendation-card,
-  .backtest {
+  .backtest,
+  .site-footer {
     border-color: var(--line);
     background: #1a2820;
   }

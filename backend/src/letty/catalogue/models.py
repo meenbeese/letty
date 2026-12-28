@@ -15,6 +15,7 @@ from scipy import sparse
 
 from letty.artifacts.errors import ArtifactIntegrityError
 from letty.artifacts.manifest import ArtifactManifest
+from letty.config import MAX_TMDB_CACHE_DAYS as MAX_TMDB_CACHE_DAYS
 from letty.features import FilmFeatures, FilmFeatureVectorizer
 from letty.features.vectorizer import TOKEN_GROUPS
 from letty.tmdb import TmdbMovieDetails
@@ -28,7 +29,6 @@ FILMS_FILENAME = "films.json"
 VECTORIZER_FILENAME = "vectorizer.json"
 MATRIX_FILENAME = "features.npz"
 EDGES_FILENAME = "edges.json"
-MAX_TMDB_CACHE_DAYS = 180
 
 EdgeKind = Literal["similar", "recommendation"]
 

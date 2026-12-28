@@ -23,11 +23,11 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] Ambiguous/unmatched review queue with candidate snapshots
 - [x] Manual match confirmation endpoint (validated against stored candidates only)
 - [x] Seen/watched-only exclusions; watchlist is not an algorithm input
-- [x] Inline matching and RQ enqueue path (Redis worker path needs an integration test with Redis)
-- [ ] Live TMDB smoke test with a real API token
-- [ ] Next.js ZIP parser (JSZip + PapaParse) and manual match UI
+- [x] Inline matching and RQ enqueue path with real Redis integration test coverage
+- [x] Live TMDB smoke test with an optional real API token (`live_tmdb` marker)
+- [x] Next.js ZIP parser (JSZip + PapaParse) and manual match UI
 
-**Exit check:** Fixture export yields matched, ambiguous, and unmatched rows deterministically; corrections persist. (Covered by API tests; live smoke/UI pending.)
+**Exit check:** Fixture export yields matched, ambiguous, and unmatched rows deterministically; corrections persist. (Covered by API tests, real Redis integration test, optional live TMDB smoke test, and UI.)
 
 ## M2 — Versioned data artifacts and feature store
 **Outcome:** Offline artifacts can be built, versioned, loaded by the API, and refreshed safely.
@@ -82,7 +82,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] End-to-end fixture test with no external services
 - [x] Background worker path (Redis queue) with idempotent job retries
 
-**Exit check:** Fixture user receives 20 ranked, diversified recommendations in under a second in tests; feedback does not become a rating. (Covered for inline and RQ job paths by `test_recommendations_api.py` and `test_recommendation_jobs.py`; live Redis integration test pending.)
+**Exit check:** Fixture user receives 20 ranked, diversified recommendations in under a second in tests; feedback does not become a rating. (Covered for inline and RQ job paths by `test_recommendations_api.py` and `test_recommendation_jobs.py`, including a real Redis/RQ worker integration test.)
 
 ## M6 — Next.js frontend
 **Outcome:** A user can go from ZIP upload to review and recommendations entirely in the browser.
@@ -106,5 +106,7 @@ Each milestone ends with a demonstrable result and automated checks where practi
 - [x] Gate: aggregate ECE ≤ 0.05 for users with ≥50 ratings
 - [x] Gate: ≥95% TMDB match rate on test exports
 - [x] Gate: top-20 ready <20s p95 at 1,000 ratings
-- [ ] Bias/selection-bias disclosure and monitoring notes
-- [ ] TMDB caching/expiry job and attribution audit; MovieLens licence check
+- [x] Bias/selection-bias disclosure and monitoring notes
+- [x] TMDB caching/expiry job and attribution audit; MovieLens licence check
+
+See [COMPLIANCE.md](COMPLIANCE.md) for integration checks, the TMDB cache/expiry and attribution audit, the MovieLens licence check, and bias/selection-bias monitoring notes.
