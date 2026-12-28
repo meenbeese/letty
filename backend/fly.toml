@@ -1,0 +1,31 @@
+# Fly config for the Letty backend. Deploy with working directory = backend/;
+# secrets (e.g. LETTY_TMDB_API_KEY) stay in Fly secrets, never in this file.
+app = "letty-tx3r-g"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  LETTY_ENVIRONMENT = "production"
+  LETTY_QUEUE_MODE = "inline"
+  LETTY_DATABASE_URL = "sqlite:////var/lib/letty/letty.db"
+  LETTY_ARTIFACT_STORE = "filesystem"
+  LETTY_ARTIFACT_DIR = "/var/lib/letty/artifacts"
+  LETTY_CORS_ORIGINS = "https://letty-app.netlify.app"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[mounts]
+  source = "letty_data"
+  destination = "/var/lib/letty"
+  initial_size = "1gb"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"
