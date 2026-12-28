@@ -108,7 +108,7 @@ Output is:
 - Score all candidates.
 - Apply diversity caps (genre / franchise / director) and optional filters.
 - Return the top 20.
-- **Display:** rounded percentage, range, and evidence such as strongest feature contributions or nearest rated films.
+- **Display:** rounded match percentage and plain-language reasons derived on the frontend from strongest feature contributions, TMDB neighbours, and nearest rated films; technical provenance stays in the API payload.
 - Display is capped at 95%.
 
 ---

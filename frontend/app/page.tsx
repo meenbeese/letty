@@ -28,6 +28,11 @@ import {
   type Session,
 } from "@/lib/api";
 import { parseLetterboxdExport, type NormalizedExport } from "@/lib/letterboxd";
+import {
+  formatRuntime,
+  friendlyReasons,
+  recommendationMeta,
+} from "@/lib/recommendations";
 
 function formatMetric(value: number): string {
   return value.toFixed(3);
@@ -594,77 +599,100 @@ export default function Home() {
                   typeof item.film_metadata.tmdb_url === "string"
                     ? item.film_metadata.tmdb_url
                     : `https://www.themoviedb.org/movie/${item.tmdb_id}`;
+                const meta = recommendationMeta(item);
+                const reasons = friendlyReasons(item.reasons);
                 const interval =
                   item.confidence_low !== null && item.confidence_high !== null
                     ? `${Math.round(item.confidence_low * 100)}–${Math.round(item.confidence_high * 100)}%`
                     : null;
+                const matchTitle = `Estimated chance you'll rate this 3.5★ or higher${
+                  interval ? ` (typical range ${interval})` : ""
+                }`;
                 return (
                   <article className="recommendation-card" key={item.tmdb_id}>
-                    {posterPath && !unavailablePosters[item.tmdb_id] ? (
-                      // TMDB poster assets are external and attributed in the about panel.
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={`https://image.tmdb.org/t/p/w342${posterPath}`}
-                        alt={`Poster for ${item.title}`}
-                        className="poster"
-                        onError={() =>
-                          setUnavailablePosters((current) => ({
-                            ...current,
-                            [item.tmdb_id]: true,
-                          }))
-                        }
-                      />
-                    ) : (
-                      <div className="poster poster-placeholder" aria-hidden="true">
-                        {item.title.slice(0, 1)}
-                      </div>
-                    )}
+                    <div className="poster-frame">
+                      {posterPath && !unavailablePosters[item.tmdb_id] ? (
+                        // TMDB poster assets are external and attributed in the about panel.
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={`https://image.tmdb.org/t/p/w342${posterPath}`}
+                          alt={`Poster for ${item.title}`}
+                          className="poster"
+                          onError={() =>
+                            setUnavailablePosters((current) => ({
+                              ...current,
+                              [item.tmdb_id]: true,
+                            }))
+                          }
+                        />
+                      ) : (
+                        <div className="poster poster-placeholder" aria-hidden="true">
+                          {item.title.slice(0, 1)}
+                        </div>
+                      )}
+                      <span className="rank-badge">#{item.position}</span>
+                      <span className="match-badge" title={matchTitle}>
+                        <strong>{item.display_percent}%</strong> match
+                      </span>
+                    </div>
                     <div className="recommendation-copy">
                       <div className="recommendation-title">
                         <h3>{item.title}</h3>
                         {item.year && <span>{item.year}</span>}
                       </div>
-                      <p className="probability">
-                        <strong>{item.display_percent}%</strong>
-                        {interval && <span> {interval} range</span>}
-                      </p>
-                      {item.reasons.length > 0 && (
-                        <ul className="evidence" aria-label="Recommendation evidence">
-                          {item.reasons.slice(0, 4).map((reason, index) => (
-                            <li key={`${reason.kind}-${reason.label}-${index}`}>
-                              <strong>{reason.label}</strong>
-                              {reason.detail && <span>{reason.detail}</span>}
+                      {(meta.genres.length > 0 ||
+                        meta.runtime !== null ||
+                        meta.rating !== null) && (
+                        <div className="recommendation-meta">
+                          {meta.rating !== null && (
+                            <span className="rating-chip">★ {meta.rating.toFixed(1)}</span>
+                          )}
+                          {meta.runtime !== null && (
+                            <span>{formatRuntime(meta.runtime)}</span>
+                          )}
+                          {meta.genres.slice(0, 2).map((genre) => (
+                            <span key={genre}>{genre}</span>
+                          ))}
+                        </div>
+                      )}
+                      {reasons.length > 0 && (
+                        <ul className="match-reasons" aria-label="Why this was recommended">
+                          {reasons.map((reason, index) => (
+                            <li key={`${item.tmdb_id}-${index}`}>
+                              <SparklesIcon aria-hidden="true" />
+                              <span>{reason}</span>
                             </li>
                           ))}
                         </ul>
                       )}
-                      <div className="feedback">
-                        <button
-                          type="button"
-                          onClick={() => handleFeedback(item.tmdb_id, "seen")}
-                          disabled={item.feedback === "seen"}
+                      <div className="recommendation-actions">
+                        <div className="feedback">
+                          <button
+                            type="button"
+                            onClick={() => handleFeedback(item.tmdb_id, "seen")}
+                            disabled={item.feedback === "seen"}
+                          >
+                            {item.feedback === "seen" ? "Marked seen" : "Seen"}
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary-action"
+                            onClick={() => handleFeedback(item.tmdb_id, "not_interested")}
+                            disabled={item.feedback === "not_interested"}
+                          >
+                            Not interested
+                          </button>
+                        </div>
+                        <a
+                          className="tmdb-link"
+                          href={tmdbUrl}
+                          target="_blank"
+                          rel="noreferrer"
                         >
-                          {item.feedback === "seen" ? "Marked seen" : "Seen"}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-action"
-                          onClick={() => handleFeedback(item.tmdb_id, "not_interested")}
-                          disabled={item.feedback === "not_interested"}
-                        >
-                          {item.feedback === "not_interested"
-                            ? "Not interested"
-                            : "Not interested"}
-                        </button>
+                          View on TMDB
+                          <ArrowTopRightOnSquareIcon aria-hidden="true" />
+                        </a>
                       </div>
-                      <a
-                        className="tmdb-link"
-                        href={tmdbUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        View on TMDB
-                      </a>
                     </div>
                   </article>
                 );
