@@ -11,6 +11,7 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@heroicons/react": "^2.2.0",
     "jszip": "^3.10.2",
     "next": "16.5.3",
     "papaparse": "^5.7.2",

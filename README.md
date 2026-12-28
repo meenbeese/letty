@@ -187,79 +187,11 @@ The same backend and frontend checks run in `.github/workflows/ci.yml`. CI uses 
 install, typecheck, lint, tests, and production build, and passes an optional
 `LETTY_TMDB_BEARER_TOKEN` secret to enable the live smoke test.
 
-## API surface
-
-- `POST /sessions`: create an anonymous session.
-- `GET /sessions/{session_id}`: inspect status and errors.
-- `POST /sessions/{session_id}/ratings`: replace normalized ratings, watched rows, and watchlist rows.
-- `GET /sessions/{session_id}/matches`: list ambiguous or unmatched review items.
-- `POST /sessions/{session_id}/matches`: confirm one or more stored TMDB candidates.
-- `GET /sessions/{session_id}/recommendations`: return or build the latest top-20 run.
-- `GET /sessions/{session_id}/backtest`: return or build the persisted stratified 20% holdout backtest for users with ≥30 usable ratings.
-- `POST /sessions/{session_id}/feedback`: set `seen` or `not_interested` for a recommendation.
-
-Session status is:
-
-```text
-created -> queued/matching -> needs_review -> matched -> scoring -> ready
-```
-
-Job failures set `failed` with an inspectable error. Inline mode scores synchronously; RQ mode
-returns `202` while a worker builds the run.
-
-## Modeling
-
-### Content model
-
-The content target is binary: a usable rating is positive when it is at least 3.5 stars.
-The current eligibility rule requires at least 20 usable catalogue-backed ratings, both classes,
-and at least five ratings per class. Nested stratified CV selects L2 regularization and generates
-out-of-fold probabilities. The production model is refit on all eligible ratings.
-
-### Hybrid model
-
-When at least 10 mapped ratings are present and the SVD++ item-factor artifact contains the
-mapped items, ridge fold-in produces a 64-factor user vector by default. Missing artifact items
-receive no CF score. A logistic stacker combines content and CF out-of-fold probabilities.
-Stacker output shrinks toward a global blend according to the configured user-data strength.
-
-Users below the hybrid eligibility threshold remain content-only.
-
-### Calibration
-
-Nested out-of-fold content scores are passed through an isotonic calibrator, then shrunk toward
-a versioned global reliability curve. The API refuses to display percentages when the global
-curve or enough user calibration data is unavailable.
-
-## Versioned artifacts
-
-Artifacts use `ArtifactStore`. The default implementation is local filesystem; S3-compatible
-object storage is also available for deployed workers and API instances:
-
-```text
-<root>/<kind>/<version>/manifest.json
-<root>/<kind>/<version>/<payload files>
-<root>/.staging/
-```
-
-Manifests record schema identity, timestamps, metadata, file sizes, and SHA-256 checksums.
-Publishing is immutable and atomic; resolution selects the newest unexpired version. Payload
-verification rejects missing, modified, unlisted, or traversal-invalid files.
-
-Current artifact kinds:
-
-- `tmdb_film_catalogue`: films, sparse feature matrix, vectorizer state, and candidate-only edges.
-- `reliability_curve`: piecewise-linear global calibration prior.
-- `movielens_svdpp_item_factors`: item biases and explicit/implicit factors.
-
-Catalogue and reliability artifacts have expiry limits. SVD++ item-factor artifacts are immutable
-and do not expire.
-
 ## Data, licence, and bias notes
 
-Letty uses the TMDB API but is not endorsed or certified by TMDB. The frontend footer displays
-the TMDB logo and the notice **"This product uses the TMDB API but is not endorsed or certified by
-TMDB."** TMDB catalogue caches expire within 180 days and are refreshed/pruned by
+Letty uses the TMDB API but is not endorsed or certified by TMDB. The frontend About dialog,
+opened from the top-right info button, displays the TMDB logo and the notice **"This product
+uses the TMDB API but is not endorsed or certified by TMDB."** TMDB catalogue caches expire within 180 days and are refreshed/pruned by
 `python -m letty.tmdb_cache`. TMDB and MovieLens data are for non-commercial prototype use;
 commercial launch requires separate licences.
 

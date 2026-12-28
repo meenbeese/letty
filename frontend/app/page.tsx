@@ -1,6 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowTopRightOnSquareIcon,
+  BookOpenIcon,
+  ChartBarIcon,
+  CodeBracketIcon,
+  CpuChipIcon,
+  FilmIcon,
+  InformationCircleIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  XMarkIcon,
+} from "@heroicons/react/24/outline";
 import {
   confirmMatches,
   createSession,
@@ -21,6 +33,159 @@ function formatMetric(value: number): string {
   return value.toFixed(3);
 }
 
+function AboutCard({ onClose }: { onClose: () => void }) {
+  return (
+    <aside className="about-card" aria-labelledby="about-heading">
+      <div className="about-card-glow" aria-hidden="true" />
+      <button
+        type="button"
+        className="about-close"
+        onClick={onClose}
+        aria-label="Close about dialog"
+        autoFocus
+      >
+        <XMarkIcon aria-hidden="true" />
+      </button>
+      <div className="about-intro">
+        <p className="about-eyebrow">
+          <SparklesIcon aria-hidden="true" />
+          About Letty
+        </p>
+        <h2 id="about-heading">Taste, calibrated.</h2>
+        <p>
+          Private, explained film picks built from your Letterboxd ratings and a hybrid
+          recommendation stack.
+        </p>
+      </div>
+
+      <ul className="about-points">
+        <li>
+          <FilmIcon aria-hidden="true" />
+          <div>
+            <strong>Import &amp; match</strong>
+            <span>
+              Browser-local ZIP parsing, TMDB matching, and manual review when titles are
+              ambiguous.
+            </span>
+          </div>
+        </li>
+        <li>
+          <CpuChipIcon aria-hidden="true" />
+          <div>
+            <strong>Hybrid model</strong>
+            <span>
+              Nested-CV logistic content scoring, MovieLens SVD++ factors, and a regularised
+              stacker.
+            </span>
+          </div>
+        </li>
+        <li>
+          <ChartBarIcon aria-hidden="true" />
+          <div>
+            <strong>Calibrated &amp; checked</strong>
+            <span>
+              Isotonic probabilities, diversity caps, and a 20% holdout backtest shown in-app.
+            </span>
+          </div>
+        </li>
+        <li>
+          <ShieldCheckIcon aria-hidden="true" />
+          <div>
+            <strong>Private by design</strong>
+            <span>Only normalised film rows reach the API; raw exports stay on your device.</span>
+          </div>
+        </li>
+      </ul>
+
+      <div className="about-stack" aria-label="Technology stack">
+        <span>Next.js</span>
+        <span>FastAPI</span>
+        <span>scikit-learn</span>
+        <span>NumPy · SciPy</span>
+        <span>Redis/RQ</span>
+        <span>SQLAlchemy</span>
+      </div>
+
+      <div className="about-credits">
+        <a
+          className="credit-row"
+          href="https://letterboxd.com"
+          target="_blank"
+          rel="noreferrer"
+        >
+          <span className="credit-mark">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/letterboxd-logo.svg"
+              alt=""
+              className="credit-logo letterboxd-logo"
+              width={22}
+              height={22}
+            />
+          </span>
+          <span className="credit-copy">
+            <strong>Letterboxd</strong>
+            <span>Import your own export. Not affiliated with Letterboxd.</span>
+          </span>
+          <ArrowTopRightOnSquareIcon aria-hidden="true" />
+        </a>
+        <a
+          className="credit-row"
+          href="https://www.themoviedb.org"
+          target="_blank"
+          rel="noreferrer"
+        >
+          <span className="credit-mark">
+            {/* Official TMDB logo; keep it less prominent than the Letty wordmark. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/tmdb-logo.svg"
+              alt="TMDB"
+              className="credit-logo tmdb-credit-logo"
+              width={34}
+              height={24}
+            />
+          </span>
+          <span className="credit-copy">
+            <strong>TMDB</strong>
+            <span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span>
+          </span>
+          <ArrowTopRightOnSquareIcon aria-hidden="true" />
+        </a>
+        <a
+          className="credit-row"
+          href="https://grouplens.org/datasets/movielens/"
+          target="_blank"
+          rel="noreferrer"
+        >
+          <span className="credit-mark">
+            <BookOpenIcon aria-hidden="true" />
+          </span>
+          <span className="credit-copy">
+            <strong>MovieLens</strong>
+            <span>
+              SVD++ factors and offline benchmarks use the MovieLens Latest dataset from
+              GroupLens Research.
+            </span>
+          </span>
+          <ArrowTopRightOnSquareIcon aria-hidden="true" />
+        </a>
+      </div>
+
+      <a
+        className="repo-link"
+        href="https://github.com/meenbeese/letty"
+        target="_blank"
+        rel="noreferrer"
+      >
+        <CodeBracketIcon aria-hidden="true" />
+        <span>View source on GitHub</span>
+        <ArrowTopRightOnSquareIcon aria-hidden="true" />
+      </a>
+    </aside>
+  );
+}
+
 export default function Home() {
   const [file, setFile] = useState<File | null>(null);
   const [parsed, setParsed] = useState<NormalizedExport | null>(null);
@@ -33,10 +198,33 @@ export default function Home() {
   const [selections, setSelections] = useState<Record<number, number>>({});
   const [uploading, setUploading] = useState(false);
   const [recommendations, setRecommendations] = useState<RecommendationItem[]>([]);
-  const [feedbackRatings, setFeedbackRatings] = useState<Record<number, number>>({});
   const [unavailablePosters, setUnavailablePosters] = useState<Record<number, true>>({});
   const [backtest, setBacktest] = useState<BacktestResponse | null>(null);
   const [backtestError, setBacktestError] = useState("");
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const infoButtonRef = useRef<HTMLButtonElement>(null);
+
+  function closeAbout() {
+    setAboutOpen(false);
+    infoButtonRef.current?.focus();
+  }
+
+  useEffect(() => {
+    if (!aboutOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setAboutOpen(false);
+        infoButtonRef.current?.focus();
+      }
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [aboutOpen]);
 
   async function handleUpload() {
     if (!file) return;
@@ -178,18 +366,10 @@ export default function Home() {
     if (!session) return;
     setError("");
     try {
-      const rating =
-        action === "seen" ? feedbackRatings[tmdbId] : undefined;
-      await submitFeedback(session.id, tmdbId, action, rating);
+      await submitFeedback(session.id, tmdbId, action);
       setRecommendations((current) =>
         current.map((item) =>
-          item.tmdb_id === tmdbId
-            ? {
-                ...item,
-                feedback: action,
-                feedback_rating: action === "seen" ? rating ?? null : null,
-              }
-            : item,
+          item.tmdb_id === tmdbId ? { ...item, feedback: action } : item,
         ),
       );
     } catch (caught) {
@@ -204,6 +384,17 @@ export default function Home() {
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <main className="shell" id="main-content">
       <section className="panel">
+        <button
+          ref={infoButtonRef}
+          type="button"
+          className="info-button"
+          onClick={() => setAboutOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={aboutOpen}
+        >
+          <InformationCircleIcon aria-hidden="true" />
+          <span>About</span>
+        </button>
         <p className="eyebrow">Letty</p>
         <h1>Import a Letterboxd export</h1>
         <p className="privacy-note">On-device import · Local-first · Private by design</p>
@@ -410,7 +601,7 @@ export default function Home() {
                 return (
                   <article className="recommendation-card" key={item.tmdb_id}>
                     {posterPath && !unavailablePosters[item.tmdb_id] ? (
-                      // TMDB poster assets are external and attributed below.
+                      // TMDB poster assets are external and attributed in the about panel.
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={`https://image.tmdb.org/t/p/w342${posterPath}`}
@@ -448,24 +639,6 @@ export default function Home() {
                         </ul>
                       )}
                       <div className="feedback">
-                        <label htmlFor={`seen-rating-${item.tmdb_id}`}>
-                          <span>Seen rating</span>
-                          <select
-                            id={`seen-rating-${item.tmdb_id}`}
-                            value={feedbackRatings[item.tmdb_id] ?? ""}
-                            onChange={(event) =>
-                              setFeedbackRatings((current) => ({
-                                ...current,
-                                [item.tmdb_id]: Number(event.target.value),
-                              }))
-                            }
-                          >
-                            <option value="">Optional</option>
-                            {[0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map((value) => (
-                              <option key={value} value={value}>{value}★</option>
-                            ))}
-                          </select>
-                        </label>
                         <button
                           type="button"
                           onClick={() => handleFeedback(item.tmdb_id, "seen")}
@@ -492,7 +665,6 @@ export default function Home() {
                       >
                         View on TMDB
                       </a>
-                      <p className="attribution">Data provided by TMDB.</p>
                     </div>
                   </article>
                 );
@@ -501,32 +673,24 @@ export default function Home() {
           </section>
         )}
       </section>
-      <footer className="site-footer">
-        <a
-          href="https://www.themoviedb.org"
-          target="_blank"
-          rel="noreferrer"
-          aria-label="The Movie Database (TMDB)"
-        >
-          {/* Official TMDB logo; keep it less prominent than the Letty wordmark. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/tmdb-logo.svg"
-            alt="TMDB"
-            className="tmdb-logo"
-            width={74}
-            height={53}
-          />
-        </a>
-        <div>
-          <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
-          <p className="footer-note">
-            Recommendations and backtests are conditioned on films you rated; selection bias
-            and rating-scale differences are disclosed in the compliance notes.
-          </p>
-        </div>
-      </footer>
       </main>
+      {aboutOpen && (
+        <div
+          className="about-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeAbout();
+          }}
+        >
+          <div
+            className="about-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="about-heading"
+          >
+            <AboutCard onClose={closeAbout} />
+          </div>
+        </div>
+      )}
     </>
   );
 }

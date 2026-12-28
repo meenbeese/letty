@@ -57,8 +57,8 @@ certified by TMDB."** prominently placed, and (c) no implication of endorsement.
 
 | Surface | Status | Implementation |
 |---|---|---|
-| Frontend logo | Present | `frontend/public/tmdb-logo.svg` (official TMDB logo asset, unmodified) rendered in the site footer linking to <https://www.themoviedb.org>. It is smaller than the Letty heading. |
-| Frontend notice | Present | Exact notice in `frontend/app/page.tsx` footer. Recommendation cards also link to each film's TMDB page and state "Data provided by TMDB." |
+| Frontend logo | Present | `frontend/public/tmdb-logo.svg` (official TMDB logo asset, unmodified) rendered in the About dialog opened from the top-right info button, linking to <https://www.themoviedb.org>. It is smaller than the Letty heading. |
+| Frontend notice | Present | Exact notice in the `frontend/app/page.tsx` About dialog. Recommendation cards also link to each film's TMDB page. |
 | API metadata | Present | FastAPI app description includes the exact TMDB notice in `backend/src/letty/main.py`; recommendation payloads include `tmdb_url`. |
 | Posters/images | Present | Poster images are loaded directly from `image.tmdb.org` (not stored) and each card retains its TMDB link/attribution. |
 | Non-commercial positioning | Documented | `.env.example`, `README.md`, and `docs/TECHNICAL_SPEC.md` state TMDB non-commercial use; a commercial launch requires separate TMDB and MovieLens permissions. |

@@ -13,11 +13,22 @@ describe("TMDB attribution", () => {
     );
     expect(page).toContain("/tmdb-logo.svg");
     expect(page).toContain("https://www.themoviedb.org");
+    expect(page).toContain("/letterboxd-logo.svg");
+    expect(page).toContain("https://grouplens.org/datasets/movielens/");
+    expect(page).toContain("https://github.com/meenbeese/letty");
+    expect(page).toContain('aria-haspopup="dialog"');
+    expect(page).toContain("{aboutOpen && (");
 
-    const logo = await readFile(
+    const tmdbLogo = await readFile(
       join(import.meta.dir, "..", "public", "tmdb-logo.svg"),
       "utf8",
     );
-    expect(logo).toContain("<svg");
+    expect(tmdbLogo).toContain("<svg");
+
+    const letterboxdLogo = await readFile(
+      join(import.meta.dir, "..", "public", "letterboxd-logo.svg"),
+      "utf8",
+    );
+    expect(letterboxdLogo).toContain("<svg");
   });
 });

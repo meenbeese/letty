@@ -201,7 +201,6 @@ export function submitFeedback(
   sessionId: string,
   tmdbId: number,
   action: "seen" | "not_interested",
-  rating?: number,
 ): Promise<FeedbackResponse> {
   return requestJson<FeedbackResponse>(
     `/sessions/${sessionId}/feedback`,
@@ -210,7 +209,6 @@ export function submitFeedback(
       body: JSON.stringify({
         tmdb_id: tmdbId,
         action,
-        ...(rating === undefined ? {} : { rating }),
       }),
     },
   );

@@ -173,7 +173,7 @@ and served by `GET /sessions/{id}/backtest`.
 
 ## 6. Constraints and compliance
 
-- **TMDB:** non-commercial use with the TMDB logo and the notice "This product uses the TMDB API but is not endorsed or certified by TMDB." The frontend footer renders both. Catalogue metadata is cached only in an expiry-limited artifact capped at 180 days; `python -m letty.tmdb_cache` refreshes it before/on expiry and deletes expired catalogue versions (`ArtifactStore.delete`). Commercial launch requires a separate TMDB licence, and TMDB terms restrict ML/AI use without permission.
+- **TMDB:** non-commercial use with the TMDB logo and the notice "This product uses the TMDB API but is not endorsed or certified by TMDB." The frontend About dialog, opened from the top-right info button, renders both. Catalogue metadata is cached only in an expiry-limited artifact capped at 180 days; `python -m letty.tmdb_cache` refreshes it before/on expiry and deletes expired catalogue versions (`ArtifactStore.delete`). Commercial launch requires a separate TMDB licence, and TMDB terms restrict ML/AI use without permission.
 - **MovieLens:** datasets are downloaded locally and are not bundled or committed. The GroupLens licence permits research use with citation/non-endorsement; redistribution requires the same terms, and commercial/revenue-bearing use requires prior GroupLens permission.
 - **Bias:** confidence is conditional on watching and rating. Selection bias from only-rated films, rating-scale/threshold effects, popularity/catalogue coverage, MovieLens demographic/era skew, temporal drift, and feedback non-response are disclosed and monitored. Backtest metrics are reported only on held-out observed ratings, with positive/negative counts and history-size context.
 
