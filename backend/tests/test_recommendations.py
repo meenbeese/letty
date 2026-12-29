@@ -397,6 +397,24 @@ def test_build_and_persist_content_recommendations(
     assert len(db.scalars(select(Recommendation)).all()) == expected_returned_count
 
 
+def test_diversity_caps_fill_to_top_n_instead_of_exhausting_pool(
+    catalogue: LoadedCatalogue,
+) -> None:
+    # Default caps (3 per genre/director, 1 per collection) would select only a
+    # handful from this two-genre candidate pool in the first pass; the fill
+    # pass must still return every scorable candidate up to top_n.
+    result = build_content_recommendations(
+        catalogue,
+        _stub_films(),
+        reliability_curve=ReliabilityCurve.identity(),
+    )
+
+    assert result.metadata["candidate_pool"]["scorable_count"] == 29
+    assert len(result.recommendations) == 29
+    assert len({item.tmdb_id for item in result.recommendations}) == 29
+    assert result.metadata["ranking"]["returned_count"] == 29
+
+
 def test_content_recommendations_are_deterministic_and_preserve_run_history(
     db: Session, catalogue: LoadedCatalogue
 ) -> None:
@@ -440,9 +458,11 @@ def test_diversity_caps_limit_genre_collection_and_director(
         top_n=20,
     )
     assert default.recommendations
-    assert len(default.recommendations) <= 6
+    # Caps alone would stop at 6 (3 per genre pair); the fill pass tops the
+    # list up to top_n, appended after the capped picks.
+    assert len(default.recommendations) == 20
     genre_counts: dict[str, int] = {}
-    for draft in default.recommendations:
+    for draft in default.recommendations[:6]:
         for genre in draft.film_metadata["genres"]:
             genre_counts[genre] = genre_counts.get(genre, 0) + 1
     assert max(genre_counts.values()) <= 3

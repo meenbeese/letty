@@ -293,6 +293,7 @@ def _select_diverse(
 ) -> list[_ScoredCandidate]:
     ranked = sorted(scored, key=lambda item: (-item.score, item.candidate.tmdb_id))
     selected: list[_ScoredCandidate] = []
+    skipped: list[_ScoredCandidate] = []
     genre_counts: Counter[str] = Counter()
     collection_counts: Counter[str] = Counter()
     director_counts: Counter[str] = Counter()
@@ -308,19 +309,24 @@ def _select_diverse(
         collections = groups["collection"]
         directors = groups["director"]
 
-        if diversity.max_per_genre is not None and any(
-            genre_counts[genre] >= diversity.max_per_genre for genre in genres
-        ):
-            continue
-        if diversity.max_per_collection is not None and any(
-            collection_counts[collection] >= diversity.max_per_collection
-            for collection in collections
-        ):
-            continue
-        if diversity.max_per_director is not None and any(
-            director_counts[director] >= diversity.max_per_director
-            for director in directors
-        ):
+        capped = (
+            diversity.max_per_genre is not None
+            and any(genre_counts[genre] >= diversity.max_per_genre for genre in genres)
+        ) or (
+            diversity.max_per_collection is not None
+            and any(
+                collection_counts[collection] >= diversity.max_per_collection
+                for collection in collections
+            )
+        ) or (
+            diversity.max_per_director is not None
+            and any(
+                director_counts[director] >= diversity.max_per_director
+                for director in directors
+            )
+        )
+        if capped:
+            skipped.append(item)
             continue
 
         selected.append(item)
@@ -330,6 +336,16 @@ def _select_diverse(
             collection_counts[collection] += 1
         for director in directors:
             director_counts[director] += 1
+
+    # The caps alone can exhaust the pool well before top_n (e.g. 19 genres at
+    # max 3 each, with multi-genre films, ceilings out around ~21 picks), which
+    # would leave the run short of the requested count. Fill any remaining
+    # slots from the capped candidates in rank order: the diverse picks keep
+    # their priority positions, and only the tail relaxes the caps.
+    for item in skipped:
+        if len(selected) >= top_n:
+            break
+        selected.append(item)
 
     return selected
 

@@ -114,6 +114,14 @@ function readShowAdvancedDataSetting(): boolean {
   return window.localStorage.getItem("letty-show-advanced-data") === "true";
 }
 
+function readStoredSessionId(): string | null {
+  return window.localStorage.getItem("letty-session-id");
+}
+
+function clearStoredSessionId() {
+  window.localStorage.removeItem("letty-session-id");
+}
+
 function saveSetting(key: string, value: string) {
   window.localStorage.setItem(key, value);
   window.dispatchEvent(new Event(settingsChangeEvent));
@@ -395,6 +403,67 @@ export default function Home() {
     return () => media.removeEventListener("change", applyTheme);
   }, [theme]);
 
+  // Resume the most recent session after a refresh: the backend session (and
+  // its recommendations) persist server-side, only the ID was kept in state.
+  useEffect(() => {
+    const storedSessionId = readStoredSessionId();
+    if (!storedSessionId) return;
+    let cancelled = false;
+    const isCurrent = () =>
+      !cancelled && readStoredSessionId() === storedSessionId;
+    void (async () => {
+      try {
+        const restored = await getSession(storedSessionId);
+        if (!isCurrent()) return;
+        if (restored.status === "failed" || restored.status === "created") {
+          // Nothing was ever uploaded, or it failed: start fresh next time.
+          clearStoredSessionId();
+          return;
+        }
+        setSession(restored);
+        if (restored.status === "needs_review") {
+          const response = await getMatches(storedSessionId);
+          if (!isCurrent()) return;
+          setMatchItems(response.items);
+          setUnsupportedItems(response.unsupported_items);
+          setSelections({});
+          setManualReviewOpen(false);
+          setStatus(
+            `${response.items.length} titles need a match. Use automatic matching or review manually.`,
+          );
+          return;
+        }
+        if (restored.status === "matched" || restored.status === "ready") {
+          setMatchItems([]);
+          const response = await getMatches(storedSessionId);
+          if (!isCurrent()) return;
+          setUnsupportedItems(response.unsupported_items);
+          await loadRecommendations(storedSessionId);
+          if (!isCurrent()) return;
+          if (showAdvancedData) {
+            await loadBacktest(storedSessionId, response.counts.rated ?? 0);
+          }
+          return;
+        }
+        // queued/matching/scoring: a previous upload was still in flight.
+        setStatus("Restoring your last session...");
+        await pollUntilMatched(storedSessionId, 0);
+      } catch (caught) {
+        if (!isCurrent()) return;
+        if (caught instanceof Error && caught.message === "session not found") {
+          clearStoredSessionId();
+        }
+        // Other failures (e.g. backend briefly unreachable) keep the stored
+        // ID so a later refresh can retry the restore.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Resume once on mount; helpers are re-created per render by design.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function handleUpload() {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith(".zip") || file.webkitRelativePath) {
@@ -415,6 +484,7 @@ export default function Home() {
       setParsed(parsedExport);
       setStatus("Creating session...");
       const session = await createSession();
+      saveSetting("letty-session-id", session.id);
       setSession(session);
       setMatchItems([]);
       setUnsupportedItems([]);
