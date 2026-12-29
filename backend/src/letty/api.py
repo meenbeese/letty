@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
-from letty.artifacts import ArtifactError
-from letty.backtest import get_or_build_session_backtest
+from letty.artifacts import ArtifactError, ArtifactStore
+from letty.backtest import current_persisted_backtest, get_or_build_session_backtest
 from letty.candidates import CandidatePoolConfig
-from letty.catalogue import LoadedCatalogue, load_catalogue_artifact
-from letty.cf import LoadedSvdppItemFactors, load_svdpp_item_factors
+from letty.catalogue import CATALOGUE_ARTIFACT_KIND, LoadedCatalogue, load_catalogue_artifact
+from letty.cf import CF_ARTIFACT_KIND, LoadedSvdppItemFactors, load_svdpp_item_factors
 from letty.config import Settings
 from letty.db import get_db
 from letty.import_service import (
@@ -22,7 +24,11 @@ from letty.import_service import (
     unsupported_items,
 )
 from letty.jobs import start_recommendation_scoring, upload_and_match
-from letty.modeling.calibration import ReliabilityCurve, load_reliability_curve
+from letty.modeling.calibration import (
+    RELIABILITY_CURVE_ARTIFACT_KIND,
+    ReliabilityCurve,
+    load_reliability_curve,
+)
 from letty.models import RecommendationRun, SessionRecord
 from letty.recommendations import (
     RecommendationsUnavailableError,
@@ -60,12 +66,54 @@ def _tmdb_client(request: Request) -> TmdbClient | None:
     return client
 
 
+def _cached_artifact[CachedT](
+    request: Request, kind: str, loader: Callable[[str], CachedT]
+) -> CachedT:
+    """Load an artifact payload once per resolved version, cached on app.state.
+
+    Resolving the manifest per call is cheap (small JSON files) and keeps the
+    cache honest: publishing a new version — or the cached one expiring, which
+    makes resolve fall back or fail — changes the version and reloads. Payload
+    loads happen under a lock so concurrent first requests single-flight.
+    """
+    store: ArtifactStore = request.app.state.artifact_store
+    manifest = store.resolve(kind)
+    cache: dict[str, tuple[str, object]] = request.app.state.artifact_cache
+    lock: threading.Lock = request.app.state.artifact_cache_lock
+    with lock:
+        entry = cache.get(kind)
+        if entry is not None and entry[0] == manifest.version:
+            return cast(CachedT, entry[1])
+        loaded = loader(manifest.version)
+        cache[kind] = (manifest.version, loaded)
+        return loaded
+
+
 def _catalogue(request: Request) -> LoadedCatalogue:
     injected: LoadedCatalogue | None = request.app.state.catalogue
     if injected is not None:
         return injected
+    store: ArtifactStore = request.app.state.artifact_store
     try:
-        return load_catalogue_artifact(request.app.state.artifact_store)
+        return _cached_artifact(
+            request,
+            CATALOGUE_ARTIFACT_KIND,
+            lambda version: load_catalogue_artifact(store, version=version),
+        )
+    except ArtifactError as exc:
+        raise RecommendationsUnavailableError(
+            f"TMDB catalogue artifact is unavailable: {exc}"
+        ) from exc
+
+
+def _catalogue_version(request: Request) -> str:
+    """Resolve the current catalogue version without loading its payload."""
+    injected: LoadedCatalogue | None = request.app.state.catalogue
+    if injected is not None:
+        return injected.manifest.version
+    store: ArtifactStore = request.app.state.artifact_store
+    try:
+        return store.resolve(CATALOGUE_ARTIFACT_KIND).version
     except ArtifactError as exc:
         raise RecommendationsUnavailableError(
             f"TMDB catalogue artifact is unavailable: {exc}"
@@ -76,8 +124,13 @@ def _reliability_curve(request: Request) -> ReliabilityCurve:
     injected: ReliabilityCurve | None = request.app.state.reliability_curve
     if injected is not None:
         return injected
+    store: ArtifactStore = request.app.state.artifact_store
     try:
-        return load_reliability_curve(request.app.state.artifact_store).curve
+        return _cached_artifact(
+            request,
+            RELIABILITY_CURVE_ARTIFACT_KIND,
+            lambda version: load_reliability_curve(store, version=version).curve,
+        )
     except ArtifactError as exc:
         raise RecommendationsUnavailableError(
             "global reliability curve is unavailable; refusing to display uncalibrated "
@@ -89,8 +142,13 @@ def _svdpp_item_factors(request: Request) -> LoadedSvdppItemFactors | None:
     injected: LoadedSvdppItemFactors | None = request.app.state.svdpp_item_factors
     if injected is not None:
         return injected
+    store: ArtifactStore = request.app.state.artifact_store
     try:
-        return load_svdpp_item_factors(request.app.state.artifact_store)
+        return _cached_artifact(
+            request,
+            CF_ARTIFACT_KIND,
+            lambda version: load_svdpp_item_factors(store, version=version),
+        )
     except ArtifactError:
         return None
 
@@ -331,6 +389,11 @@ def get_backtest(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"session is not ready for backtesting (status: {session.status})",
         )
+    # Serve a still-current persisted report by manifest version alone; only
+    # load the full catalogue/curve payloads when a rebuild is actually needed.
+    cached = current_persisted_backtest(session, _catalogue_version(request))
+    if cached is not None:
+        return BacktestResponse.model_validate({**cached, "session_id": session.id})
     catalogue = _catalogue(request)
     curve = _reliability_curve(request)
     report = get_or_build_session_backtest(

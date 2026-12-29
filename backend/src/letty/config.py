@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     tmdb_api_key: str | None = None
     tmdb_bearer_token: str | None = None
     tmdb_base_url: str = "https://api.themoviedb.org/3"
+    # Bounded parallelism for TMDB title searches during matching (1 = sequential).
+    tmdb_search_concurrency: int = 8
     tmdb_cache_days: int = MAX_TMDB_CACHE_DAYS
 
     artifact_dir: Path = Path("./artifacts")
@@ -39,6 +41,13 @@ class Settings(BaseSettings):
     artifact_s3_region: str | None = None
     cors_origins: str = "http://localhost:3000"
     max_upload_rows: int = 10_000
+
+    @field_validator("tmdb_search_concurrency")
+    @classmethod
+    def _valid_tmdb_search_concurrency(cls, value: int) -> int:
+        if not 1 <= value <= 32:
+            raise ValueError("tmdb_search_concurrency must be between 1 and 32")
+        return value
 
     @field_validator("tmdb_cache_days")
     @classmethod

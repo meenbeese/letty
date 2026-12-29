@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import threading
 import time
 from dataclasses import asdict, dataclass
 from typing import Any, Literal, Protocol
@@ -280,6 +281,12 @@ class LiveTmdbClient:
         self._timeout = timeout
         self._max_attempts = max_attempts
         self._transport = transport
+        # One shared client for the life of this instance: creating a fresh
+        # httpx2.Client per request paid a new connection/TLS handshake (and
+        # pool) for every TMDB call. Shared clients are safe for concurrent
+        # use and keep connections alive between requests.
+        self._shared_client: httpx2.Client | None = None
+        self._client_lock = threading.Lock()
 
     @property
     def auth_mode(self) -> TmdbAuthMode:
@@ -294,15 +301,30 @@ class LiveTmdbClient:
         return params
 
     def _client(self) -> httpx2.Client:
-        headers = {"Accept": "application/json"}
-        if self._auth_mode == "bearer":
-            headers["Authorization"] = f"Bearer {self._credential}"
-        return httpx2.Client(
-            base_url=self._base_url,
-            timeout=self._timeout,
-            transport=self._transport,
-            headers=headers,
-        )
+        client = self._shared_client
+        if client is None:
+            with self._client_lock:
+                client = self._shared_client
+                if client is None:
+                    headers = {"Accept": "application/json"}
+                    if self._auth_mode == "bearer":
+                        headers["Authorization"] = f"Bearer {self._credential}"
+                    client = httpx2.Client(
+                        base_url=self._base_url,
+                        timeout=self._timeout,
+                        transport=self._transport,
+                        headers=headers,
+                    )
+                    self._shared_client = client
+        return client
+
+    def close(self) -> None:
+        """Release the shared client's connection pool. Safe to call repeatedly."""
+        with self._client_lock:
+            client = self._shared_client
+            self._shared_client = None
+        if client is not None:
+            client.close()
 
     def search_movies(self, title: str, year: int | None) -> list[TmdbCandidate]:
         # Deliberately do NOT send TMDB's exact `year` filter: the matcher allows ±1 year.
@@ -420,48 +442,52 @@ class LiveTmdbClient:
 
     def _get(self, path: str, *, params: dict[str, Any]) -> dict[str, Any]:
         last_error: Exception | None = None
-        with self._client() as client:
-            for attempt in range(1, self._max_attempts + 1):
-                try:
-                    response = client.get(path, params=params)
-                except httpx2.HTTPError as exc:
-                    last_error = exc
-                    if attempt < self._max_attempts:
-                        time.sleep(0.25 * 2 ** (attempt - 1))
-                        continue
-                    raise TmdbUpstreamError(
-                        f"TMDB request failed: {self._redact(str(exc))}"
-                    ) from exc
+        # Shared client is intentionally not closed here; it lives as long as
+        # this LiveTmdbClient (see close()).
+        client = self._client()
+        for attempt in range(1, self._max_attempts + 1):
+            try:
+                response = client.get(path, params=params)
+            except httpx2.HTTPError as exc:
+                last_error = exc
+                if attempt < self._max_attempts:
+                    time.sleep(0.25 * 2 ** (attempt - 1))
+                    continue
+                raise TmdbUpstreamError(
+                    f"TMDB request failed: {self._redact(str(exc))}"
+                ) from exc
 
-                if response.status_code in RETRYABLE_STATUS:
-                    if attempt < self._max_attempts:
-                        retry_after = response.headers.get("Retry-After")
-                        delay = _retry_delay(retry_after, attempt)
-                        time.sleep(delay)
-                        continue
-                    raise TmdbUpstreamError(
-                        f"TMDB request failed with status {response.status_code}"
-                    )
-                if response.status_code == 404:
-                    raise TmdbNotFoundError(f"TMDB resource not found: {path}")
-                if response.status_code >= 400:
-                    raise TmdbUpstreamError(
-                        f"TMDB request failed with status {response.status_code}"
-                    )
-                try:
-                    payload = response.json()
-                except ValueError as exc:
-                    raise TmdbUpstreamError("TMDB returned invalid JSON") from exc
-                if not isinstance(payload, dict):
-                    raise TmdbUpstreamError("TMDB returned an unexpected payload")
-                return payload
+            if response.status_code in RETRYABLE_STATUS:
+                if attempt < self._max_attempts:
+                    retry_after = response.headers.get("Retry-After")
+                    delay = _retry_delay(retry_after, attempt)
+                    time.sleep(delay)
+                    continue
+                raise TmdbUpstreamError(
+                    f"TMDB request failed with status {response.status_code}"
+                )
+            if response.status_code == 404:
+                raise TmdbNotFoundError(f"TMDB resource not found: {path}")
+            if response.status_code >= 400:
+                raise TmdbUpstreamError(
+                    f"TMDB request failed with status {response.status_code}"
+                )
+            try:
+                payload = response.json()
+            except ValueError as exc:
+                raise TmdbUpstreamError("TMDB returned invalid JSON") from exc
+            if not isinstance(payload, dict):
+                raise TmdbUpstreamError("TMDB returned an unexpected payload")
+            return payload
         raise TmdbUpstreamError(f"TMDB request failed: {self._redact(str(last_error))}")
 
 
 def _retry_delay(retry_after: str | None, attempt: int) -> float:
     if retry_after is not None:
         try:
-            return float(min(max(float(retry_after), 0.0), 2.0))
+            # Honour TMDB's Retry-After (bounded) instead of retrying into a rate limit,
+            # which matters more now that matching searches run concurrently.
+            return float(min(max(float(retry_after), 0.0), 30.0))
         except ValueError:
             pass
     return float(0.25 * 2 ** (attempt - 1))

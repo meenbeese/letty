@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -90,6 +91,11 @@ def create_app(
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
         engine.dispose()
+        # Release the shared TMDB client's connection pool when the client
+        # supports it (LiveTmdbClient); injected test doubles may not.
+        close = getattr(resolved_client, "close", None)
+        if callable(close):
+            close()
 
     app = FastAPI(
         title="Letty API",
@@ -108,6 +114,9 @@ def create_app(
     app.state.catalogue = catalogue
     app.state.reliability_curve = resolved_reliability_curve
     app.state.svdpp_item_factors = resolved_svdpp_item_factors
+    # Lazily-populated, version-keyed artifact payload cache (see letty.api).
+    app.state.artifact_cache = {}
+    app.state.artifact_cache_lock = threading.Lock()
 
     if resolved_settings.cors_origin_list:
         app.add_middleware(

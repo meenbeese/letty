@@ -132,7 +132,9 @@ def match_session_job(session_id: str) -> None:
             mark_failed(db, session_id, "TMDB is not configured on the worker.")
             return
         try:
-            match_pending_films(db, session, client)
+            match_pending_films(
+                db, session, client, max_workers=settings.tmdb_search_concurrency
+            )
         except TmdbError as exc:
             db.rollback()
             mark_failed(db, session_id, f"TMDB matching failed: {exc}")
@@ -301,7 +303,9 @@ def upload_and_match(
         raise TmdbNotConfiguredError("TMDB is not configured.")
 
     try:
-        counts = match_pending_films(db, session, tmdb_client)
+        counts = match_pending_films(
+            db, session, tmdb_client, max_workers=settings.tmdb_search_concurrency
+        )
     except TmdbError as exc:
         db.rollback()
         mark_failed(db, session.id, f"TMDB matching failed: {exc}")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
@@ -17,12 +18,15 @@ from letty.schemas import (
     MatchSearchIn,
     UploadRatingsIn,
 )
-from letty.tmdb import TmdbClient
+from letty.tmdb import TmdbCandidate, TmdbClient
 
 # Session lifecycle:
 # created -> queued/matching -> needs_review -> matched -> scoring -> ready
 # Any job failure sets status="failed" with a human-readable error.
 REVIEW_STATUSES = ("ambiguous", "unmatched")
+# Persist matching progress in batches so a TMDB failure partway through a large
+# upload does not discard every decision already made.
+_MATCH_COMMIT_BATCH_SIZE = 100
 
 
 class SessionNotFoundError(LookupError):
@@ -117,6 +121,16 @@ def _apply_decision(film: UserFilm, decision: MatchDecision) -> None:
         film.match_candidates = _candidate_dicts(decision)
 
 
+def _apply_candidates(film: UserFilm, candidates: list[TmdbCandidate]) -> None:
+    decision = decide_match(film.title, film.year, candidates)
+    if decision.status == "unmatched" and not decision.candidates:
+        film.match_status = "ignored"
+        film.match_candidates = []
+        film.match_metadata = {"reason": "no_tmdb_movie_candidates"}
+    else:
+        _apply_decision(film, decision)
+
+
 def _merge_duplicate_tmdb_films(session: SessionRecord) -> None:
     """Collapse rows that resolved to the same TMDB ID, as required by the spec."""
     groups: dict[int, list[UserFilm]] = defaultdict(list)
@@ -198,19 +212,53 @@ def store_upload(
 
 
 def match_pending_films(
-    db: Session, session: SessionRecord, tmdb_client: TmdbClient
+    db: Session, session: SessionRecord, tmdb_client: TmdbClient, *, max_workers: int = 8
 ) -> MatchCounts:
-    """Resolve every pending film, merge duplicate TMDB IDs, and persist the outcome."""
+    """Resolve every pending film, merge duplicate TMDB IDs, and persist the outcome.
+
+    Searches run on a bounded thread pool (TMDB calls are network-bound) with
+    results applied in pending-film order on this thread, so DB writes stay
+    single-threaded. Identical (title, year) searches are done once, and
+    decisions are committed in batches so a mid-run TMDB failure keeps the
+    progress already made instead of rolling everything back.
+    """
     pending = [film for film in session.films if film.match_status == "pending"]
+
+    groups: dict[tuple[str, int | None], list[UserFilm]] = {}
     for film in pending:
-        candidates = tmdb_client.search_movies(film.title, film.year)
-        decision = decide_match(film.title, film.year, candidates)
-        if decision.status == "unmatched" and not decision.candidates:
-            film.match_status = "ignored"
-            film.match_candidates = []
-            film.match_metadata = {"reason": "no_tmdb_movie_candidates"}
-        else:
-            _apply_decision(film, decision)
+        groups.setdefault((film.title, film.year), []).append(film)
+
+    applied = 0
+
+    def apply_group(key: tuple[str, int | None], candidates: list[TmdbCandidate]) -> None:
+        nonlocal applied
+        for film in groups[key]:
+            _apply_candidates(film, candidates)
+            applied += 1
+            if applied % _MATCH_COMMIT_BATCH_SIZE == 0:
+                db.commit()
+
+    effective_workers = max(1, min(max_workers, len(groups))) if groups else 1
+    if effective_workers == 1:
+        for key in groups:
+            apply_group(key, tmdb_client.search_movies(key[0], key[1]))
+    else:
+        executor = ThreadPoolExecutor(
+            max_workers=effective_workers, thread_name_prefix="tmdb-search"
+        )
+        futures = {
+            executor.submit(tmdb_client.search_movies, title, year): (title, year)
+            for title, year in groups
+        }
+        try:
+            for future, key in futures.items():
+                apply_group(key, future.result())
+        except BaseException:
+            for future in futures:
+                future.cancel()
+            raise
+        finally:
+            executor.shutdown(wait=True, cancel_futures=True)
 
     _merge_duplicate_tmdb_films(session)
     finalize_matching_status(session)

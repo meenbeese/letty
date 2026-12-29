@@ -27,7 +27,7 @@ def persisted_backtest(session: SessionRecord) -> dict[str, Any] | None:
 def _report_is_current(
     report: object,
     session: SessionRecord,
-    catalogue: LoadedCatalogue,
+    catalogue_version: str,
     config: InAppBacktestConfig,
 ) -> bool:
     if not isinstance(report, dict):
@@ -43,7 +43,25 @@ def _report_is_current(
     versions = report.get("artifact_versions")
     if not isinstance(versions, dict):
         return False
-    return versions.get("catalogue") == catalogue.manifest.version
+    return versions.get("catalogue") == catalogue_version
+
+
+def current_persisted_backtest(
+    session: SessionRecord,
+    catalogue_version: str,
+    config: InAppBacktestConfig | None = None,
+) -> dict[str, Any] | None:
+    """Return the persisted report if it is still current for this catalogue version.
+
+    Lets callers serve a cached report by resolving only the catalogue manifest,
+    without loading the full catalogue payload.
+    """
+    resolved = config or InAppBacktestConfig()
+    existing = persisted_backtest(session)
+    if _report_is_current(existing, session, catalogue_version, resolved):
+        assert isinstance(existing, dict)
+        return dict(existing)
+    return None
 
 
 def get_or_build_session_backtest(
@@ -58,7 +76,7 @@ def get_or_build_session_backtest(
     resolved = config if config is not None else InAppBacktestConfig()
     metadata = dict(session.metadata_json or {})
     existing = metadata.get("backtest")
-    if _report_is_current(existing, session, catalogue, resolved):
+    if _report_is_current(existing, session, catalogue.manifest.version, resolved):
         assert isinstance(existing, dict)
         return dict(existing)
 
