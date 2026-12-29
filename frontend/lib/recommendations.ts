@@ -1,3 +1,5 @@
+import Papa from "papaparse";
+
 import type { RecommendationItem, RecommendationReason } from "./api";
 
 const RUNTIME_REASONS: Record<string, string> = {
@@ -178,4 +180,43 @@ export function formatRuntime(minutes: number): string {
   const remainder = minutes % 60;
   if (hours === 0) return `${remainder}m`;
   return remainder === 0 ? `${hours}h` : `${hours}h ${remainder}m`;
+}
+
+export const RECOMMENDATION_CSV_COLUMNS = [
+  "Rank",
+  "Title",
+  "Year",
+  "Match %",
+  "TMDB Rating",
+  "Duration (min)",
+  "TMDB Link",
+] as const;
+
+/** Serialize the shortlist to CSV, in rank order, for spreadsheet import. */
+export function recommendationsToCsv(items: RecommendationItem[]): string {
+  const sorted = [...items].sort(
+    (left, right) =>
+      left.position - right.position || left.tmdb_id - right.tmdb_id,
+  );
+  const rows = sorted.map((item) => {
+    const meta = recommendationMeta(item);
+    const tmdbUrl =
+      typeof item.film_metadata.tmdb_url === "string" &&
+      item.film_metadata.tmdb_url.length > 0
+        ? item.film_metadata.tmdb_url
+        : `https://www.themoviedb.org/movie/${item.tmdb_id}`;
+    return {
+      Rank: item.position,
+      Title: item.title,
+      Year: item.year ?? "",
+      "Match %": item.display_percent,
+      "TMDB Rating": meta.rating !== null ? meta.rating.toFixed(1) : "",
+      "Duration (min)": meta.runtime ?? "",
+      "TMDB Link": tmdbUrl,
+    };
+  });
+  // BOM so spreadsheet apps detect UTF-8 and render accented titles correctly.
+  return (
+    "\uFEFF" + Papa.unparse(rows, { columns: [...RECOMMENDATION_CSV_COLUMNS] })
+  );
 }

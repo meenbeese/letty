@@ -1,9 +1,12 @@
 import { describe, expect, it } from "bun:test";
+import Papa from "papaparse";
+
 import type { RecommendationItem, RecommendationReason } from "./api";
 import {
   formatRuntime,
   friendlyReasons,
   recommendationMeta,
+  recommendationsToCsv,
 } from "./recommendations";
 
 function reason(
@@ -122,5 +125,100 @@ describe("recommendationMeta", () => {
     expect(formatRuntime(47)).toBe("47m");
     expect(formatRuntime(120)).toBe("2h");
     expect(formatRuntime(104)).toBe("1h 44m");
+  });
+});
+
+function recommendationItem(
+  partial: Partial<RecommendationItem> = {},
+): RecommendationItem {
+  return {
+    tmdb_id: 27205,
+    position: 1,
+    title: "Inception",
+    year: 2010,
+    score: 0.91,
+    confidence_low: null,
+    confidence_high: null,
+    display_percent: 91,
+    reasons: [],
+    feedback: null,
+    feedback_rating: null,
+    film_metadata: {
+      runtime: 148,
+      vote_average: 8.37,
+      tmdb_url: "https://www.themoviedb.org/movie/27205",
+    },
+    ...partial,
+  };
+}
+
+describe("recommendationsToCsv", () => {
+  const header = "Rank,Title,Year,Match %,TMDB Rating,Duration (min),TMDB Link";
+
+  it("exports sorted rows with proper quoting and fallbacks", () => {
+    const csv = recommendationsToCsv([
+      recommendationItem({
+        tmdb_id: 194,
+        position: 2,
+        title: 'Amélie, "Director\'s Cut"',
+        year: 2001,
+        display_percent: 87,
+        film_metadata: { runtime: 122, vote_average: 8.3 },
+      }),
+      recommendationItem(),
+    ]);
+
+    expect(csv.startsWith(`\uFEFF${header}`)).toBe(true);
+    const parsed = Papa.parse<Record<string, string>>(
+      csv.replace(/^\uFEFF/, ""),
+      {
+        header: true,
+        skipEmptyLines: true,
+      },
+    );
+    expect(parsed.data).toEqual([
+      {
+        Rank: "1",
+        Title: "Inception",
+        Year: "2010",
+        "Match %": "91",
+        "TMDB Rating": "8.4",
+        "Duration (min)": "148",
+        "TMDB Link": "https://www.themoviedb.org/movie/27205",
+      },
+      {
+        Rank: "2",
+        Title: 'Amélie, "Director\'s Cut"',
+        Year: "2001",
+        "Match %": "87",
+        "TMDB Rating": "8.3",
+        "Duration (min)": "122",
+        // tmdb_url missing in metadata -> constructed from the TMDB id.
+        "TMDB Link": "https://www.themoviedb.org/movie/194",
+      },
+    ]);
+  });
+
+  it("leaves missing year, rating, and duration blank", () => {
+    const csv = recommendationsToCsv([
+      recommendationItem({ year: null, film_metadata: {} }),
+    ]);
+    const parsed = Papa.parse<Record<string, string>>(
+      csv.replace(/^\uFEFF/, ""),
+      {
+        header: true,
+        skipEmptyLines: true,
+      },
+    );
+    expect(parsed.data[0]).toMatchObject({
+      Year: "",
+      "TMDB Rating": "",
+      "Duration (min)": "",
+    });
+  });
+
+  it("still emits the header for an empty list", () => {
+    const csv = recommendationsToCsv([]);
+    expect(csv.replace(/^\uFEFF/, "").trim()).toBe(header);
   });
 });

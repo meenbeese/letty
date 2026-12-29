@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
+  ArrowDownTrayIcon,
   ArrowTopRightOnSquareIcon,
   BookOpenIcon,
   CodeBracketIcon,
@@ -30,6 +31,7 @@ import {
   formatRuntime,
   friendlyReasons,
   recommendationMeta,
+  recommendationsToCsv,
 } from "@/lib/recommendations";
 
 function formatMetric(value: number): string {
@@ -605,6 +607,23 @@ export default function Home() {
     }
   }
 
+  function handleExportRecommendations() {
+    const blob = new Blob([recommendationsToCsv(recommendations)], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const now = new Date();
+    const pad = (value: number) => String(value).padStart(2, "0");
+    const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    link.href = url;
+    link.download = `letty-recommendations-${date}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   const ratingCount = parsed?.ratings.length ?? 0;
   const autoMatchableCount = matchItems.filter(
     (item) => item.candidates.length > 0,
@@ -1010,6 +1029,19 @@ export default function Home() {
                         Recommendations
                       </h2>
                     </div>
+                    {recommendations.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleExportRecommendations}
+                        className="secondary-action inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-line bg-surface-soft px-4 py-2 text-sm font-medium whitespace-nowrap text-ink transition-colors hover:bg-background"
+                      >
+                        <ArrowDownTrayIcon
+                          className="size-4"
+                          aria-hidden="true"
+                        />
+                        Export CSV
+                      </button>
+                    )}
                   </div>
                   <div className="recommendation-grid mt-5 grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4 wide:grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))] max-[680px]:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] max-[420px]:grid-cols-1">
                     {recommendations
