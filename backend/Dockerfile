@@ -5,12 +5,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy
 
-RUN pip install --no-cache-dir uv
+RUN pip install --no-cache-dir uv==0.12.15
 
 WORKDIR /app
-COPY pyproject.toml .python-version ./
+COPY pyproject.toml uv.lock .python-version ./
 COPY src ./src
-RUN uv sync --no-dev
+RUN uv sync --no-dev --locked
 
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8000
