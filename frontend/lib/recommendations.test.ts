@@ -4,7 +4,9 @@ import Papa from "papaparse";
 import type { RecommendationItem, RecommendationReason } from "./api";
 import {
   formatRuntime,
+  formatVoteCount,
   friendlyReasons,
+  recommendationDetails,
   recommendationMeta,
   recommendationsToCsv,
 } from "./recommendations";
@@ -114,6 +116,27 @@ describe("recommendationMeta", () => {
     expect(formatRuntime(47)).toBe("47m");
     expect(formatRuntime(120)).toBe("2h");
     expect(formatRuntime(104)).toBe("1h 44m");
+  });
+
+  it("extracts extended film details and formats vote counts", () => {
+    const item = {
+      film_metadata: {
+        director: " Christopher Nolan ",
+        collection: "The Dark Knight Collection",
+        certification: "PG-13",
+        vote_count: 35240,
+      },
+    } as unknown as RecommendationItem;
+
+    expect(recommendationDetails(item)).toEqual({
+      director: "Christopher Nolan",
+      collection: "The Dark Knight Collection",
+      certification: "PG-13",
+      voteCount: 35240,
+    });
+    expect(formatVoteCount(842)).toBe("842");
+    expect(formatVoteCount(3000)).toBe("3k");
+    expect(formatVoteCount(35240)).toBe("35.2k");
   });
 });
 

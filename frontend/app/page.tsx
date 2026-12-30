@@ -35,7 +35,9 @@ import {
 import { parseLetterboxdExport, type NormalizedExport } from "@/lib/letterboxd";
 import {
   formatRuntime,
+  formatVoteCount,
   friendlyReasons,
+  recommendationDetails,
   recommendationMeta,
   recommendationOverview,
   recommendationsToCsv,
@@ -300,8 +302,17 @@ function AboutCard({ onClose }: { onClose: () => void }) {
   );
 }
 
-function TruncatedOverview({ text }: { text: string }) {
-  const [expanded, setExpanded] = useState(false);
+function TruncatedOverview({
+  text,
+  title,
+  triggerId,
+  onOpenFull,
+}: {
+  text: string;
+  title: string;
+  triggerId: string;
+  onOpenFull: () => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [truncated, setTruncated] = useState(false);
 
@@ -309,7 +320,6 @@ function TruncatedOverview({ text }: { text: string }) {
     const element = ref.current;
     if (!element) return;
     const update = () => {
-      if (expanded) return;
       setTruncated(element.scrollHeight > element.clientHeight + 1);
     };
     update();
@@ -317,28 +327,369 @@ function TruncatedOverview({ text }: { text: string }) {
     const observer = new ResizeObserver(() => update());
     observer.observe(element);
     return () => observer.disconnect();
-  }, [text, expanded]);
+  }, [text]);
 
   return (
-    <div className="recommendation-overview grid w-full gap-1">
+    <div className="recommendation-overview relative w-full">
       <div
         ref={ref}
-        className={`min-w-0 text-left text-sm leading-5 text-muted overflow-hidden ${
-          expanded ? "" : "max-h-[7.5rem]"
+        onClick={truncated ? onOpenFull : undefined}
+        className={`max-h-[5rem] min-w-0 overflow-hidden text-left text-sm leading-5 text-muted${
+          truncated ? " cursor-pointer" : ""
         }`}
       >
         {text}
       </div>
       {truncated && (
         <button
+          id={triggerId}
           type="button"
-          className="self-start text-sm font-medium text-accent hover:underline"
-          onClick={() => setExpanded((value) => !value)}
+          onClick={onOpenFull}
+          aria-label={`Read full overview for ${title}`}
+          className="group absolute right-0 bottom-0 inline-flex items-baseline bg-[linear-gradient(to_right,transparent_0%,var(--surface)_42%)] pl-10 text-sm leading-5 font-medium text-accent focus-visible:rounded-sm"
         >
-          {expanded ? "Show less" : "more..."}
+          <span aria-hidden="true" className="mr-1 text-muted">
+            …
+          </span>
+          <span className="group-hover:underline group-hover:underline-offset-4">
+            more
+          </span>
         </button>
       )}
     </div>
+  );
+}
+
+const STAR_PATH =
+  "M12 2.75l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.65l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.75z";
+
+function HalfStarRatingPopover({
+  id,
+  title,
+  currentRating,
+  isSeen,
+  saving,
+  onSelect,
+}: {
+  id: string;
+  title: string;
+  currentRating: number | null;
+  isSeen: boolean;
+  saving: boolean;
+  onSelect: (rating: number | null) => void;
+}) {
+  const [hovered, setHovered] = useState<number | null>(null);
+  const displayed = hovered ?? currentRating ?? 0;
+
+  return (
+    <div
+      id={id}
+      role="dialog"
+      aria-label={`Rate ${title}`}
+      className="absolute bottom-full left-0 z-20 mb-2 grid w-[224px] gap-2.5 rounded-xl border border-line bg-surface p-3 shadow-[var(--shadow)]"
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[11px] font-medium tracking-[0.06em] text-muted uppercase">
+          Your rating
+        </span>
+        <span className="text-xs font-medium text-gold tabular-nums">
+          {displayed > 0 ? `${displayed}★` : "Optional"}
+        </span>
+      </div>
+
+      <div
+        className="flex items-center justify-between gap-0.5"
+        onMouseLeave={() => setHovered(null)}
+        role="group"
+        aria-label="Half-star rating"
+      >
+        {[1, 2, 3, 4, 5].map((star) => {
+          const halfValue = star - 0.5;
+          const fill = displayed >= star ? 1 : displayed >= halfValue ? 0.5 : 0;
+          return (
+            <div key={star} className="relative size-8 shrink-0">
+              <span
+                className="pointer-events-none grid size-full place-items-center"
+                aria-hidden="true"
+              >
+                <span className="relative block size-6">
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="size-6 fill-none stroke-line stroke-[1.75]"
+                  >
+                    <path d={STAR_PATH} />
+                  </svg>
+                  {fill > 0 && (
+                    <span
+                      className="absolute inset-y-0 left-0 overflow-hidden"
+                      style={{ width: fill === 1 ? "100%" : "50%" }}
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="size-6 fill-gold stroke-gold stroke-[1.5]"
+                      >
+                        <path d={STAR_PATH} />
+                      </svg>
+                    </span>
+                  )}
+                </span>
+              </span>
+              <button
+                type="button"
+                disabled={saving}
+                aria-label={`Rate ${halfValue} out of 5 stars`}
+                aria-pressed={currentRating === halfValue}
+                onMouseEnter={() => setHovered(halfValue)}
+                onFocus={() => setHovered(halfValue)}
+                onBlur={() => setHovered(null)}
+                onClick={() => onSelect(halfValue)}
+                className="absolute inset-y-0 left-0 w-1/2 cursor-pointer rounded-l-sm bg-transparent p-0 focus-visible:z-10 disabled:cursor-not-allowed"
+              />
+              <button
+                type="button"
+                disabled={saving}
+                aria-label={`Rate ${star} out of 5 stars`}
+                aria-pressed={currentRating === star}
+                onMouseEnter={() => setHovered(star)}
+                onFocus={() => setHovered(star)}
+                onBlur={() => setHovered(null)}
+                onClick={() => onSelect(star)}
+                className="absolute inset-y-0 right-0 w-1/2 cursor-pointer rounded-r-sm bg-transparent p-0 focus-visible:z-10 disabled:cursor-not-allowed"
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      <button
+        type="button"
+        disabled={saving}
+        onClick={() => onSelect(null)}
+        className="min-h-8 w-full rounded-lg border border-line bg-surface-soft px-2.5 text-xs font-medium text-muted transition-colors hover:bg-background hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
+      >
+        {isSeen && currentRating !== null
+          ? "Clear rating"
+          : "Mark seen without rating"}
+      </button>
+    </div>
+  );
+}
+
+function OverviewDialog({
+  item,
+  posterUnavailable,
+  onPosterError,
+  onClose,
+}: {
+  item: RecommendationItem;
+  posterUnavailable: boolean;
+  onPosterError: () => void;
+  onClose: () => void;
+}) {
+  const posterPath =
+    typeof item.film_metadata.poster_path === "string"
+      ? item.film_metadata.poster_path
+      : null;
+  const tmdbUrl =
+    typeof item.film_metadata.tmdb_url === "string"
+      ? item.film_metadata.tmdb_url
+      : `https://www.themoviedb.org/movie/${item.tmdb_id}`;
+  const meta = recommendationMeta(item);
+  const details = recommendationDetails(item);
+  const overview = recommendationOverview(item);
+  const reasons = friendlyReasons(item.reasons, 4);
+  const interval =
+    item.confidence_low !== null && item.confidence_high !== null
+      ? `${Math.round(item.confidence_low * 100)}–${Math.round(item.confidence_high * 100)}%`
+      : null;
+
+  return (
+    <aside
+      className="relative overflow-hidden rounded-2xl border border-line bg-surface text-ink"
+      aria-labelledby="overview-dialog-heading"
+    >
+      <button
+        type="button"
+        className="absolute top-4 right-4 z-10 grid size-8 place-items-center rounded-full border border-line bg-surface/90 text-muted backdrop-blur-sm transition-colors hover:bg-background hover:text-ink"
+        onClick={onClose}
+        aria-label="Close overview dialog"
+        autoFocus
+      >
+        <XMarkIcon className="size-4" aria-hidden="true" />
+      </button>
+
+      <div className="grid gap-5 border-b border-line bg-surface-soft/55 p-6 sm:grid-cols-[152px_minmax(0,1fr)] sm:gap-6 sm:p-7">
+        <div className="relative mx-auto aspect-[2/3] w-36 overflow-hidden rounded-xl bg-surface-soft ring-1 ring-line shadow-[0_12px_28px_rgb(20_18_14_/_16%)] dark:shadow-[0_14px_32px_rgb(0_0_0_/_45%)] sm:mx-0 sm:w-full">
+          {posterPath && !posterUnavailable ? (
+            <img
+              src={`https://image.tmdb.org/t/p/w342${posterPath}`}
+              alt={`Poster for ${item.title}`}
+              className="block h-full w-full object-cover"
+              onError={onPosterError}
+            />
+          ) : (
+            <div
+              className="grid h-full w-full place-items-center bg-[#e4e0d7] font-display text-4xl font-medium text-[#565249] dark:bg-[#34352f] dark:text-[#e3dfd4]"
+              aria-hidden="true"
+            >
+              {item.title.slice(0, 1)}
+            </div>
+          )}
+          <span className="absolute top-2.5 left-2.5 rounded-md bg-[rgb(16_18_15_/_76%)] px-2 py-1 text-xs leading-none font-medium text-white tabular-nums backdrop-blur-xs">
+            #{item.position}
+          </span>
+        </div>
+
+        <div className="flex min-w-0 flex-col justify-center sm:pr-8">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-baseline gap-1 rounded-full bg-[var(--accent-light)] px-2.5 py-1 text-xs font-medium text-accent-dark tabular-nums">
+              <strong className="font-semibold">{item.display_percent}%</strong>{" "}
+              match
+            </span>
+            {interval && (
+              <span className="text-xs text-muted tabular-nums">
+                typical {interval}
+              </span>
+            )}
+            {item.feedback === "seen" && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink tabular-nums">
+                Seen
+                {item.feedback_rating !== null && (
+                  <span className="text-gold">· {item.feedback_rating}★</span>
+                )}
+              </span>
+            )}
+          </div>
+
+          <h2
+            id="overview-dialog-heading"
+            className="mt-2.5 mb-0 font-display text-2xl leading-[1.15] font-medium tracking-[-0.015em] text-ink [overflow-wrap:anywhere] sm:text-[1.75rem]"
+          >
+            {item.title}
+            {item.year ? (
+              <span className="ml-2 font-sans text-base font-normal text-muted tabular-nums">
+                {item.year}
+              </span>
+            ) : null}
+          </h2>
+
+          {details.director && (
+            <p className="mt-1.5 mb-0 text-sm text-muted">
+              Directed by{" "}
+              <span className="font-medium text-ink">{details.director}</span>
+            </p>
+          )}
+
+          {(meta.rating !== null ||
+            meta.runtime !== null ||
+            details.certification !== null) && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-muted">
+              {meta.rating !== null && (
+                <span className="inline-flex items-center gap-1 tabular-nums">
+                  <span className="text-gold" aria-hidden="true">
+                    ★
+                  </span>
+                  <span className="font-medium text-ink">
+                    {meta.rating.toFixed(1)}
+                  </span>
+                  {details.voteCount !== null && (
+                    <span>({formatVoteCount(details.voteCount)})</span>
+                  )}
+                </span>
+              )}
+              {meta.rating !== null &&
+                (meta.runtime !== null || details.certification !== null) && (
+                  <span aria-hidden="true" className="text-muted/50">
+                    ·
+                  </span>
+                )}
+              {meta.runtime !== null && (
+                <span className="tabular-nums">
+                  {formatRuntime(meta.runtime)}
+                </span>
+              )}
+              {meta.runtime !== null && details.certification !== null && (
+                <span aria-hidden="true" className="text-muted/50">
+                  ·
+                </span>
+              )}
+              {details.certification && (
+                <span className="rounded border border-line bg-surface px-1.5 py-0.5 text-[11px] leading-none font-medium text-muted">
+                  {details.certification}
+                </span>
+              )}
+            </div>
+          )}
+
+          {meta.genres.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {meta.genres.map((genre) => (
+                <span
+                  key={genre}
+                  className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs text-muted"
+                >
+                  {genre}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {details.collection && (
+            <p className="mt-3 mb-0 text-xs text-muted">
+              Part of <span className="text-ink/85">{details.collection}</span>
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="grid gap-5 p-6 sm:px-7 sm:py-6">
+        {overview && (
+          <div className="grid gap-2">
+            <p className="m-0 text-[11px] font-medium tracking-[0.08em] text-muted uppercase">
+              Overview
+            </p>
+            <p className="m-0 text-[15px] leading-7 text-ink/90">{overview}</p>
+          </div>
+        )}
+
+        {reasons.length > 0 && (
+          <div className="grid gap-2 rounded-xl border border-line bg-surface-soft/60 px-4 py-3.5">
+            <p className="m-0 text-[11px] font-medium tracking-[0.08em] text-muted uppercase">
+              Why this pick
+            </p>
+            <ul className="m-0 grid list-none gap-1 pl-0">
+              {reasons.map((reason, index) => (
+                <li
+                  key={`${item.tmdb_id}-dialog-reason-${index}`}
+                  className="text-sm leading-6 text-ink/90"
+                >
+                  {reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <a
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-surface-soft px-3.5 text-sm font-medium text-accent no-underline transition-colors hover:border-accent/40 hover:bg-background"
+            href={tmdbUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            View on TMDB
+            <ArrowTopRightOnSquareIcon className="size-4" aria-hidden="true" />
+          </a>
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex min-h-9 items-center justify-center rounded-lg border border-line bg-surface px-4 text-sm font-medium text-ink transition-colors hover:bg-surface-soft"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </aside>
   );
 }
 
@@ -381,6 +732,13 @@ export default function Home() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [insightsFor, setInsightsFor] = useState<number | null>(null);
+  const [ratingFor, setRatingFor] = useState<number | null>(null);
+  const [savingFeedbackFor, setSavingFeedbackFor] = useState<number | null>(
+    null,
+  );
+  const [overviewItem, setOverviewItem] = useState<RecommendationItem | null>(
+    null,
+  );
   const [scrollingPane, setScrollingPane] = useState<
     "workflow" | "results" | null
   >(null);
@@ -411,6 +769,32 @@ export default function Home() {
     setAboutOpen(false);
     infoButtonRef.current?.focus();
   }
+
+  function closeOverview() {
+    const targetId = overviewItem?.tmdb_id ?? null;
+    setOverviewItem(null);
+    if (targetId !== null) {
+      document.getElementById(`overview-trigger-${targetId}`)?.focus();
+    }
+  }
+
+  useEffect(() => {
+    if (!overviewItem) return;
+    const targetId = overviewItem.tmdb_id;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOverviewItem(null);
+        document.getElementById(`overview-trigger-${targetId}`)?.focus();
+      }
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [overviewItem]);
 
   useEffect(() => {
     if (!aboutOpen) return;
@@ -471,6 +855,31 @@ export default function Home() {
       document.removeEventListener("mousedown", handlePointerDown);
     };
   }, [insightsFor]);
+
+  useEffect(() => {
+    if (ratingFor === null) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        const target = ratingFor;
+        setRatingFor(null);
+        document.getElementById(`seen-trigger-${target}`)?.focus();
+      }
+    };
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      const trigger = document.getElementById(`seen-trigger-${ratingFor}`);
+      const popover = document.getElementById(`rating-popover-${ratingFor}`);
+      if (trigger?.contains(target) || popover?.contains(target)) return;
+      setRatingFor(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handlePointerDown);
+    };
+  }, [ratingFor]);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -739,22 +1148,44 @@ export default function Home() {
   async function handleFeedback(
     tmdbId: number,
     action: "seen" | "not_interested",
+    rating?: number | null,
   ) {
     if (!session) return;
     setError("");
+    setSavingFeedbackFor(tmdbId);
     try {
-      await submitFeedback(session.id, tmdbId, action);
+      const saved = await submitFeedback(session.id, tmdbId, action, rating);
       setRecommendations((current) =>
         action === "not_interested"
           ? current.filter((item) => item.tmdb_id !== tmdbId)
           : current.map((item) =>
-              item.tmdb_id === tmdbId ? { ...item, feedback: action } : item,
+              item.tmdb_id === tmdbId
+                ? {
+                    ...item,
+                    feedback: action,
+                    feedback_rating: saved.rating,
+                  }
+                : item,
             ),
       );
+      setOverviewItem((current) => {
+        if (!current || current.tmdb_id !== tmdbId) return current;
+        if (action === "not_interested") return null;
+        return {
+          ...current,
+          feedback: action,
+          feedback_rating: saved.rating,
+        };
+      });
+      if (ratingFor === tmdbId) {
+        setRatingFor(null);
+      }
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "Could not save feedback.",
       );
+    } finally {
+      setSavingFeedbackFor((current) => (current === tmdbId ? null : current));
     }
   }
 
@@ -1207,7 +1638,6 @@ export default function Home() {
                             ? item.film_metadata.tmdb_url
                             : `https://www.themoviedb.org/movie/${item.tmdb_id}`;
                         const meta = recommendationMeta(item);
-                        const reasons = friendlyReasons(item.reasons);
                         const interval =
                           item.confidence_low !== null &&
                           item.confidence_high !== null
@@ -1295,35 +1725,95 @@ export default function Home() {
                               {(() => {
                                 const overview = recommendationOverview(item);
                                 if (overview) {
-                                  return <TruncatedOverview text={overview} />;
+                                  return (
+                                    <TruncatedOverview
+                                      text={overview}
+                                      title={item.title}
+                                      triggerId={`overview-trigger-${item.tmdb_id}`}
+                                      onOpenFull={() => setOverviewItem(item)}
+                                    />
+                                  );
                                 }
                                 return null;
                               })()}
                               <div className="recommendation-actions mt-auto grid gap-2 border-t border-line pt-3">
                                 <div className="feedback grid grid-cols-2 gap-2">
-                                  <button
-                                    className={`${buttonClass} min-h-9 min-w-0 rounded-md px-2 text-xs whitespace-nowrap`}
-                                    type="button"
-                                    onClick={() =>
-                                      handleFeedback(item.tmdb_id, "seen")
-                                    }
-                                    disabled={item.feedback === "seen"}
-                                  >
-                                    {item.feedback === "seen"
-                                      ? "Marked seen"
-                                      : "Seen"}
-                                  </button>
+                                  <div className="relative min-w-0">
+                                    <button
+                                      id={`seen-trigger-${item.tmdb_id}`}
+                                      className={
+                                        item.feedback === "seen"
+                                          ? "inline-flex min-h-9 w-full min-w-0 items-center justify-center gap-1 rounded-md border border-accent/40 bg-[var(--accent-light)] px-2 text-xs font-medium whitespace-nowrap text-accent-dark transition-colors hover:border-accent hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-45"
+                                          : `${buttonClass} min-h-9 w-full min-w-0 rounded-md px-2 text-xs whitespace-nowrap`
+                                      }
+                                      type="button"
+                                      onClick={() => {
+                                        setInsightsFor(null);
+                                        setRatingFor((current) =>
+                                          current === item.tmdb_id
+                                            ? null
+                                            : item.tmdb_id,
+                                        );
+                                      }}
+                                      aria-expanded={ratingFor === item.tmdb_id}
+                                      aria-controls={`rating-popover-${item.tmdb_id}`}
+                                      disabled={
+                                        savingFeedbackFor === item.tmdb_id
+                                      }
+                                    >
+                                      {item.feedback === "seen" ? (
+                                        item.feedback_rating !== null ? (
+                                          <>
+                                            <span>Seen</span>
+                                            <span
+                                              aria-hidden="true"
+                                              className="opacity-55"
+                                            >
+                                              ·
+                                            </span>
+                                            <span className="text-gold tabular-nums">
+                                              {item.feedback_rating}★
+                                            </span>
+                                          </>
+                                        ) : (
+                                          "Seen · Rate"
+                                        )
+                                      ) : (
+                                        "Seen"
+                                      )}
+                                    </button>
+                                    {ratingFor === item.tmdb_id && (
+                                      <HalfStarRatingPopover
+                                        id={`rating-popover-${item.tmdb_id}`}
+                                        title={item.title}
+                                        currentRating={item.feedback_rating}
+                                        isSeen={item.feedback === "seen"}
+                                        saving={
+                                          savingFeedbackFor === item.tmdb_id
+                                        }
+                                        onSelect={(rating) =>
+                                          void handleFeedback(
+                                            item.tmdb_id,
+                                            "seen",
+                                            rating,
+                                          )
+                                        }
+                                      />
+                                    )}
+                                  </div>
                                   <button
                                     type="button"
                                     className="secondary-action min-h-9 min-w-0 rounded-md border border-line bg-surface-soft px-2 text-xs font-medium whitespace-nowrap text-ink transition-colors hover:bg-background disabled:cursor-not-allowed disabled:opacity-45"
-                                    onClick={() =>
-                                      handleFeedback(
+                                    onClick={() => {
+                                      setRatingFor(null);
+                                      void handleFeedback(
                                         item.tmdb_id,
                                         "not_interested",
-                                      )
-                                    }
+                                      );
+                                    }}
                                     disabled={
-                                      item.feedback === "not_interested"
+                                      item.feedback === "not_interested" ||
+                                      savingFeedbackFor === item.tmdb_id
                                     }
                                   >
                                     Not interested
@@ -1346,13 +1836,14 @@ export default function Home() {
                                     id={`insights-trigger-${item.tmdb_id}`}
                                     type="button"
                                     className="inline-flex items-center justify-center gap-1.5 text-sm font-medium text-accent no-underline transition-colors hover:underline hover:underline-offset-4"
-                                    onClick={() =>
+                                    onClick={() => {
+                                      setRatingFor(null);
                                       setInsightsFor((current) =>
                                         current === item.tmdb_id
                                           ? null
                                           : item.tmdb_id,
-                                      )
-                                    }
+                                      );
+                                    }}
                                     aria-expanded={insightsFor === item.tmdb_id}
                                     aria-controls={`insights-popover-${item.tmdb_id}`}
                                   >
@@ -1527,6 +2018,35 @@ export default function Home() {
             aria-labelledby="about-heading"
           >
             <AboutCard onClose={closeAbout} />
+          </div>
+        </div>
+      )}
+      {overviewItem && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[rgb(18_20_17_/_48%)] p-5 backdrop-blur-[2px] animate-[about-fade_160ms_ease]"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeOverview();
+          }}
+        >
+          <div
+            className="max-h-[calc(100vh-40px)] w-[min(620px,100%)] overflow-y-auto rounded-2xl shadow-[0_24px_60px_rgb(18_20_17_/_26%)] animate-[about-rise_180ms_ease]"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="overview-dialog-heading"
+          >
+            <OverviewDialog
+              item={overviewItem}
+              posterUnavailable={Boolean(
+                unavailablePosters[overviewItem.tmdb_id],
+              )}
+              onPosterError={() =>
+                setUnavailablePosters((current) => ({
+                  ...current,
+                  [overviewItem.tmdb_id]: true,
+                }))
+              }
+              onClose={closeOverview}
+            />
           </div>
         </div>
       )}

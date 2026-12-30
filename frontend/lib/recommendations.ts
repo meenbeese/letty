@@ -118,6 +118,45 @@ export function recommendationOverview(
     : null;
 }
 
+export type RecommendationDetails = {
+  director: string | null;
+  collection: string | null;
+  certification: string | null;
+  voteCount: number | null;
+};
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0
+    ? value.trim()
+    : null;
+}
+
+export function recommendationDetails(
+  item: RecommendationItem,
+): RecommendationDetails {
+  const metadata = item.film_metadata;
+  const voteCount =
+    typeof metadata.vote_count === "number" &&
+    Number.isFinite(metadata.vote_count) &&
+    metadata.vote_count > 0
+      ? Math.round(metadata.vote_count)
+      : null;
+  return {
+    director: nonEmptyString(metadata.director),
+    collection: nonEmptyString(metadata.collection),
+    certification: nonEmptyString(metadata.certification),
+    voteCount,
+  };
+}
+
+export function formatVoteCount(count: number): string {
+  if (count >= 1000) {
+    const scaled = count / 1000;
+    return `${scaled >= 100 ? Math.round(scaled) : scaled.toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  return String(count);
+}
+
 export function formatRuntime(minutes: number): string {
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;

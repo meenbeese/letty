@@ -206,12 +206,21 @@ export function submitFeedback(
   sessionId: string,
   tmdbId: number,
   action: "seen" | "not_interested",
+  rating?: number | null,
 ): Promise<FeedbackResponse> {
+  const payload: {
+    tmdb_id: number;
+    action: "seen" | "not_interested";
+    rating?: number | null;
+  } = {
+    tmdb_id: tmdbId,
+    action,
+  };
+  if (action === "seen" && rating !== undefined) {
+    payload.rating = rating;
+  }
   return requestJson<FeedbackResponse>(`/sessions/${sessionId}/feedback`, {
     method: "POST",
-    body: JSON.stringify({
-      tmdb_id: tmdbId,
-      action,
-    }),
+    body: JSON.stringify(payload),
   });
 }
