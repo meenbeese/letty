@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   ArrowDownTrayIcon,
   ArrowTopRightOnSquareIcon,
@@ -31,6 +37,7 @@ import {
   formatRuntime,
   friendlyReasons,
   recommendationMeta,
+  recommendationOverview,
   recommendationsToCsv,
 } from "@/lib/recommendations";
 
@@ -293,6 +300,48 @@ function AboutCard({ onClose }: { onClose: () => void }) {
   );
 }
 
+function TruncatedOverview({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const [truncated, setTruncated] = useState(false);
+
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const update = () => {
+      if (expanded) return;
+      setTruncated(element.scrollHeight > element.clientHeight + 1);
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => update());
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [text, expanded]);
+
+  return (
+    <div className="recommendation-overview grid w-full gap-1">
+      <div
+        ref={ref}
+        className={`min-w-0 text-left text-sm leading-5 text-muted overflow-hidden ${
+          expanded ? "" : "max-h-[7.5rem]"
+        }`}
+      >
+        {text}
+      </div>
+      {truncated && (
+        <button
+          type="button"
+          className="self-start text-sm font-medium text-accent hover:underline"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? "Show less" : "more..."}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function Home() {
   const theme = useSyncExternalStore(
     subscribeToSettings,
@@ -331,6 +380,7 @@ export default function Home() {
   const [backtestError, setBacktestError] = useState("");
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [insightsFor, setInsightsFor] = useState<number | null>(null);
   const [scrollingPane, setScrollingPane] = useState<
     "workflow" | "results" | null
   >(null);
@@ -390,6 +440,37 @@ export default function Home() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [settingsOpen]);
+
+  useEffect(() => {
+    if (insightsFor === null) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        const target = insightsFor;
+        setInsightsFor(null);
+        if (target !== null) {
+          document.getElementById(`insights-trigger-${target}`)?.focus();
+        }
+      }
+    };
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      const trigger = document.getElementById(
+        `insights-trigger-${insightsFor}`,
+      );
+      const popover = document.getElementById(
+        `insights-popover-${insightsFor}`,
+      );
+      if (trigger?.contains(target) || popover?.contains(target)) return;
+      setInsightsFor(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handlePointerDown);
+    };
+  }, [insightsFor]);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -1137,10 +1218,10 @@ export default function Home() {
                         }`;
                         return (
                           <article
-                            className="recommendation-card flex flex-col overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent wide:min-h-[250px] wide:flex-row"
+                            className="recommendation-card flex flex-col overflow-visible rounded-xl border border-line bg-surface transition-colors hover:border-accent wide:min-h-[250px] wide:flex-row"
                             key={item.tmdb_id}
                           >
-                            <div className="poster-frame relative aspect-[2/3] overflow-hidden bg-surface-soft wide:min-h-[250px] wide:flex-[0_0_min(36%,170px)]">
+                            <div className="poster-frame relative aspect-[2/3] overflow-hidden rounded-t-[11px] bg-surface-soft wide:min-h-[250px] wide:flex-[0_0_min(36%,170px)] wide:rounded-t-none wide:rounded-l-[11px]">
                               {posterPath &&
                               !unavailablePosters[item.tmdb_id] ? (
                                 // TMDB poster assets are external and attributed in the about panel.
@@ -1211,23 +1292,13 @@ export default function Home() {
                                   ))}
                                 </div>
                               )}
-                              {reasons.length > 0 && (
-                                <ul
-                                  className="match-reasons m-0 grid list-disc gap-1 pl-4 text-muted marker:text-muted"
-                                  aria-label="Why this was recommended"
-                                >
-                                  {reasons.map((reason, index) => (
-                                    <li
-                                      className="pl-1 text-sm leading-5"
-                                      key={`${item.tmdb_id}-${index}`}
-                                    >
-                                      <span className="line-clamp-2">
-                                        {reason}
-                                      </span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              )}
+                              {(() => {
+                                const overview = recommendationOverview(item);
+                                if (overview) {
+                                  return <TruncatedOverview text={overview} />;
+                                }
+                                return null;
+                              })()}
                               <div className="recommendation-actions mt-auto grid gap-2 border-t border-line pt-3">
                                 <div className="feedback grid grid-cols-2 gap-2">
                                   <button
@@ -1258,18 +1329,63 @@ export default function Home() {
                                     Not interested
                                   </button>
                                 </div>
-                                <a
-                                  className="tmdb-link inline-flex items-center justify-center gap-1.5 text-sm font-medium text-accent no-underline hover:underline hover:underline-offset-4"
-                                  href={tmdbUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                >
-                                  View on TMDB
-                                  <ArrowTopRightOnSquareIcon
-                                    className="size-4"
-                                    aria-hidden="true"
-                                  />
-                                </a>
+                                <div className="relative flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+                                  <a
+                                    className="tmdb-link inline-flex items-center justify-center gap-1.5 text-sm font-medium text-accent no-underline hover:underline hover:underline-offset-4"
+                                    href={tmdbUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                  >
+                                    View on TMDB
+                                    <ArrowTopRightOnSquareIcon
+                                      className="size-4"
+                                      aria-hidden="true"
+                                    />
+                                  </a>
+                                  <button
+                                    id={`insights-trigger-${item.tmdb_id}`}
+                                    type="button"
+                                    className="inline-flex items-center justify-center gap-1.5 text-sm font-medium text-accent no-underline transition-colors hover:underline hover:underline-offset-4"
+                                    onClick={() =>
+                                      setInsightsFor((current) =>
+                                        current === item.tmdb_id
+                                          ? null
+                                          : item.tmdb_id,
+                                      )
+                                    }
+                                    aria-expanded={insightsFor === item.tmdb_id}
+                                    aria-controls={`insights-popover-${item.tmdb_id}`}
+                                  >
+                                    View Insights
+                                    <InformationCircleIcon
+                                      className="size-4"
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                  {insightsFor === item.tmdb_id && (
+                                    <div
+                                      id={`insights-popover-${item.tmdb_id}`}
+                                      className="absolute left-0 top-full z-20 mt-2 w-[min(280px,calc(100vw-4rem))] rounded-lg border border-line bg-surface p-3 shadow-[var(--shadow)]"
+                                      role="tooltip"
+                                    >
+                                      <p className="m-0 text-xs font-medium tracking-wide text-muted uppercase">
+                                        Why this pick
+                                      </p>
+                                      <ul className="mt-2 grid list-none gap-1.5 pl-0">
+                                        {friendlyReasons(item.reasons, 6).map(
+                                          (reason, index) => (
+                                            <li
+                                              key={`${item.tmdb_id}-insight-${index}`}
+                                              className="text-sm leading-5 text-ink"
+                                            >
+                                              {reason}
+                                            </li>
+                                          ),
+                                        )}
+                                      </ul>
+                                    </div>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           </article>

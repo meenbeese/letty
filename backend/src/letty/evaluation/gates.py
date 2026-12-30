@@ -30,6 +30,7 @@ from letty.evaluation.benchmark import (
     BenchmarkResult,
 )
 from letty.evaluation.metrics import expected_calibration_error
+from letty.status import MatchStatus
 
 RELEASE_GATES_SCHEMA_VERSION = "release-gates-v1"
 
@@ -571,12 +572,18 @@ def _match_counts(
             if isinstance(item, bool):
                 matched += int(item)
             elif isinstance(item, str):
-                if _normalize_name(item) in {"matched", "manual"}:
+                if _normalize_name(item) in {
+                    MatchStatus.MATCHED.value,
+                    MatchStatus.MANUAL.value,
+                }:
                     matched += 1
             elif isinstance(item, Mapping):
                 status = item.get("status")
                 if isinstance(status, str):
-                    if _normalize_name(status) in {"matched", "manual"}:
+                    if _normalize_name(status) in {
+                    MatchStatus.MATCHED.value,
+                    MatchStatus.MANUAL.value,
+                }:
                         matched += 1
                 elif bool(item.get("matched", False)):
                     matched += 1

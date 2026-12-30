@@ -18,12 +18,13 @@ from letty.schemas import (
     MatchSearchIn,
     UploadRatingsIn,
 )
+from letty.status import MatchStatus, SessionStatus
 from letty.tmdb import TmdbCandidate, TmdbClient
 
 # Session lifecycle:
 # created -> queued/matching -> needs_review -> matched -> scoring -> ready
 # Any job failure sets status="failed" with a human-readable error.
-REVIEW_STATUSES = ("ambiguous", "unmatched")
+REVIEW_STATUSES = (MatchStatus.AMBIGUOUS, MatchStatus.UNMATCHED)
 # Persist matching progress in batches so a TMDB failure partway through a large
 # upload does not discard every decision already made.
 _MATCH_COMMIT_BATCH_SIZE = 100
@@ -85,15 +86,15 @@ def compute_counts(session: SessionRecord) -> MatchCounts:
             counts.rated += 1
         if film.seen:
             counts.seen += 1
-        if film.match_status == "matched" or film.match_status == "manual":
+        if film.match_status in (MatchStatus.MATCHED, MatchStatus.MANUAL):
             counts.matched += 1
-        elif film.match_status == "ignored":
+        elif film.match_status == MatchStatus.IGNORED:
             counts.ignored += 1
-        elif film.match_status == "ambiguous":
+        elif film.match_status == MatchStatus.AMBIGUOUS:
             counts.ambiguous += 1
-        elif film.match_status == "unmatched":
+        elif film.match_status == MatchStatus.UNMATCHED:
             counts.unmatched += 1
-        elif film.match_status == "pending":
+        elif film.match_status == MatchStatus.PENDING:
             counts.pending += 1
     counts.needs_review = counts.ambiguous + counts.unmatched
     return counts
@@ -104,9 +105,9 @@ def _candidate_dicts(decision: MatchDecision) -> list[dict[str, object]]:
 
 
 def _apply_decision(film: UserFilm, decision: MatchDecision) -> None:
-    if decision.status == "matched" and decision.matched is not None:
+    if decision.status == MatchStatus.MATCHED and decision.matched is not None:
         candidate = decision.matched
-        film.match_status = "matched"
+        film.match_status = MatchStatus.MATCHED
         film.tmdb_id = candidate.tmdb_id
         film.matched_title = candidate.title
         film.matched_year = candidate.year
@@ -123,8 +124,8 @@ def _apply_decision(film: UserFilm, decision: MatchDecision) -> None:
 
 def _apply_candidates(film: UserFilm, candidates: list[TmdbCandidate]) -> None:
     decision = decide_match(film.title, film.year, candidates)
-    if decision.status == "unmatched" and not decision.candidates:
-        film.match_status = "ignored"
+    if decision.status == MatchStatus.UNMATCHED and not decision.candidates:
+        film.match_status = MatchStatus.IGNORED
         film.match_candidates = []
         film.match_metadata = {"reason": "no_tmdb_movie_candidates"}
     else:
@@ -149,21 +150,24 @@ def _merge_duplicate_tmdb_films(session: SessionRecord) -> None:
                 primary.rating = duplicate.rating
             primary.watched = primary.watched or duplicate.watched
             primary.seen = primary.seen or duplicate.seen
-            if primary.match_status != "manual" and duplicate.match_status == "manual":
-                primary.match_status = "manual"
+            if (
+                primary.match_status != MatchStatus.MANUAL
+                and duplicate.match_status == MatchStatus.MANUAL
+            ):
+                primary.match_status = MatchStatus.MANUAL
             session.films.remove(duplicate)
 
 
 def finalize_matching_status(session: SessionRecord) -> None:
     counts = compute_counts(session)
     if counts.total == 0:
-        session.status = "matched"
+        session.status = SessionStatus.MATCHED
     elif counts.pending > 0:
-        session.status = "matching"
+        session.status = SessionStatus.MATCHING
     elif counts.needs_review > 0:
-        session.status = "needs_review"
+        session.status = SessionStatus.NEEDS_REVIEW
     else:
-        session.status = "matched"
+        session.status = SessionStatus.MATCHED
 
 
 def store_upload(
@@ -172,7 +176,7 @@ def store_upload(
     payload: UploadRatingsIn,
     *,
     max_rows: int,
-    initial_status: str = "matching",
+    initial_status: str = SessionStatus.MATCHING,
 ) -> int:
     """Validate and replace the session's uploaded film set. Does not call TMDB."""
     input_rows = len(payload.ratings) + len(payload.watched)
@@ -196,7 +200,7 @@ def store_upload(
                 rating=row.rating,
                 watched=row.watched,
                 seen=row.watched,
-                match_status="pending",
+                match_status=MatchStatus.PENDING,
                 match_candidates=[],
                 match_metadata={},
             )
@@ -222,7 +226,7 @@ def match_pending_films(
     decisions are committed in batches so a mid-run TMDB failure keeps the
     progress already made instead of rolling everything back.
     """
-    pending = [film for film in session.films if film.match_status == "pending"]
+    pending = [film for film in session.films if film.match_status == MatchStatus.PENDING]
 
     groups: dict[tuple[str, int | None], list[UserFilm]] = {}
     for film in pending:
@@ -276,7 +280,7 @@ def mark_failed(db: Session, session_id: str, error: str) -> None:
     session = db.get(SessionRecord, session_id)
     if session is None:
         return
-    session.status = "failed"
+    session.status = SessionStatus.FAILED
     session.error = error[:2000]
     db.commit()
 
@@ -285,7 +289,7 @@ def _ordered_review_items(session: SessionRecord) -> list[MatchItemOut]:
     films = [f for f in session.films if f.match_status in REVIEW_STATUSES]
     films.sort(
         key=lambda f: (
-            0 if f.match_status == "ambiguous" else 1,
+            0 if f.match_status == MatchStatus.AMBIGUOUS else 1,
             0 if f.rating is not None else 1,
             -(f.rating or 0.0),
             f.normalized_title,
@@ -313,7 +317,7 @@ def unsupported_items(session: SessionRecord) -> list[MatchItemOut]:
     films = [
         film
         for film in session.films
-        if film.match_status == "ignored"
+        if film.match_status == MatchStatus.IGNORED
         and film.match_metadata.get("reason") == "no_tmdb_movie_candidates"
     ]
     films.sort(key=lambda film: (film.normalized_title, film.year or 0))
@@ -370,7 +374,7 @@ def ignore_review_film(
             f"(status: {film.match_status})"
         )
 
-    film.match_status = "ignored"
+    film.match_status = MatchStatus.IGNORED
     film.match_candidates = []
     film.match_metadata = {}
     finalize_matching_status(session)
@@ -423,7 +427,7 @@ def confirm_matches(
             c for c in film.match_candidates if isinstance(c, dict)
             and c.get("tmdb_id") == correction.tmdb_id
         )
-        film.match_status = "manual"
+        film.match_status = MatchStatus.MANUAL
         film.tmdb_id = int(correction.tmdb_id)
         film.matched_title = str(candidate.get("title") or film.title)
         matched_year = candidate.get("year")

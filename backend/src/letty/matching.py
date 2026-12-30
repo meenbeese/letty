@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Literal
 
 from letty.normalize import normalize_title
+from letty.status import MatchStatus
 from letty.tmdb import TmdbCandidate
-
-MatchStatus = Literal["matched", "ambiguous", "unmatched"]
 
 
 @dataclass(frozen=True)
@@ -106,7 +104,7 @@ def decide_match(
     """
     query_norm = normalize_title(title)
     if not query_norm:
-        return MatchDecision("unmatched", None, ())
+        return MatchDecision(MatchStatus.UNMATCHED, None, ())
 
     by_id: dict[int, TmdbCandidate] = {}
     title_matches: list[TmdbCandidate] = []
@@ -117,15 +115,15 @@ def decide_match(
         title_matches.append(candidate)
 
     if not title_matches:
-        return MatchDecision("unmatched", None, ())
+        return MatchDecision(MatchStatus.UNMATCHED, None, ())
 
     if year is None:
         ordered_candidates = _sort_candidates(title_matches, None)
         confident = _confident_candidate(ordered_candidates, None)
         if confident is not None:
-            return MatchDecision("matched", confident, ())
+            return MatchDecision(MatchStatus.MATCHED, confident, ())
         ordered = tuple(ordered_candidates)
-        return MatchDecision("ambiguous", None, ordered)
+        return MatchDecision(MatchStatus.AMBIGUOUS, None, ordered)
 
     in_year_window = [
         candidate
@@ -133,20 +131,20 @@ def decide_match(
         if candidate.year is not None and abs(candidate.year - year) <= 1
     ]
     if len(in_year_window) == 1:
-        return MatchDecision("matched", in_year_window[0], ())
+        return MatchDecision(MatchStatus.MATCHED, in_year_window[0], ())
     if len(in_year_window) > 1:
         ordered_candidates = _sort_candidates(in_year_window, year)
         confident = _confident_candidate(ordered_candidates, year)
         if confident is not None:
-            return MatchDecision("matched", confident, ())
+            return MatchDecision(MatchStatus.MATCHED, confident, ())
         ordered = tuple(ordered_candidates)
-        return MatchDecision("ambiguous", None, ordered)
+        return MatchDecision(MatchStatus.AMBIGUOUS, None, ordered)
 
     # No candidate survived the strict year window. A strong metadata match can
     # still resolve a candidate with a missing year; conflicting years stay manual.
     ordered_candidates = _sort_candidates(title_matches, year)
     confident = _confident_candidate(ordered_candidates, year)
     if confident is not None:
-        return MatchDecision("matched", confident, ())
+        return MatchDecision(MatchStatus.MATCHED, confident, ())
     ordered = tuple(ordered_candidates)
-    return MatchDecision("unmatched", None, ordered)
+    return MatchDecision(MatchStatus.UNMATCHED, None, ordered)

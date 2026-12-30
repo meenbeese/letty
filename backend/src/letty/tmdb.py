@@ -64,6 +64,7 @@ class TmdbMovieDetails:
     vote_average: float | None = None
     vote_count: int | None = None
     poster_path: str | None = None
+    overview: str | None = None
 
 
 def _optional_text(value: object) -> str | None:
@@ -203,6 +204,7 @@ def movie_details_from_payload(payload: dict[str, Any]) -> TmdbMovieDetails:
         vote_average=vote_average,
         vote_count=vote_count,
         poster_path=_optional_text(payload.get("poster_path")),
+        overview=_optional_text(payload.get("overview")),
     )
 
 

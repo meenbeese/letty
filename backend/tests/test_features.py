@@ -238,6 +238,7 @@ def test_film_features_to_dict_round_trips_without_neighbour_fields() -> None:
         "vote_average",
         "vote_count",
         "poster_path",
+        "overview",
     }
 
 

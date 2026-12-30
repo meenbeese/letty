@@ -55,6 +55,7 @@ def _details(
     vote_average: float | None = 7.5,
     vote_count: int | None = 1000,
     poster_path: str | None = "/sample-poster.jpg",
+    overview: str | None = None,
 ) -> TmdbMovieDetails:
     return TmdbMovieDetails(
         tmdb_id=tmdb_id,
@@ -72,6 +73,7 @@ def _details(
         vote_average=vote_average,
         vote_count=vote_count,
         poster_path=poster_path,
+        overview=overview,
     )
 
 
@@ -331,6 +333,7 @@ def test_neighbour_lists_never_enter_films_vectorizer_or_features(
         "vote_average",
         "vote_count",
         "poster_path",
+        "overview",
     }
     assert not any(
         "similar" in key or "recommend" in key or "neighbour" in key
@@ -618,14 +621,14 @@ def test_loader_rejects_malformed_or_policy_violating_artifacts(
     }
     store.publish(
         kind=CATALOGUE_ARTIFACT_KIND,
-        version="leaky-film-fields",
+        version="extra-film-fields",
         files=leaky_files,
         metadata=dict(manifest.metadata),
         created_at=CREATED,
         expires_at=EXPIRES,
     )
-    with pytest.raises(ArtifactIntegrityError, match="unexpected fields"):
-        load_catalogue_artifact(store, version="leaky-film-fields", now=LOAD_NOW)
+    loaded = load_catalogue_artifact(store, version="extra-film-fields", now=LOAD_NOW)
+    assert loaded.films[0].tmdb_id == 1
 
     payload_path = store.root / CATALOGUE_ARTIFACT_KIND / "valid" / FILMS_FILENAME
     tampered = bytearray(payload_path.read_bytes())

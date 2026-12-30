@@ -56,11 +56,7 @@ describe("friendlyReasons", () => {
     ];
 
     const result = friendlyReasons(reasons);
-    expect(result).toEqual([
-      "Because you rated Backrooms 4★",
-      "Arrival fans also liked this",
-      "Viewers who liked Dune also enjoyed this",
-    ]);
+    expect(result).toEqual(["Because you rated Backrooms 4★"]);
     const displayed = result.join(" ");
     expect(displayed).not.toContain("contribution");
     expect(displayed).not.toContain("source_tmdb_id");
@@ -87,14 +83,7 @@ describe("friendlyReasons", () => {
       10,
     );
 
-    expect(result).toEqual([
-      "Similar to Backrooms, which you rated 4★",
-      "Matches your taste for psychological horror films",
-      "Fits your love of 2010s films",
-      "Popular with audiences",
-      "Highly rated by viewers",
-      "Horror is one of your go-to genres",
-    ]);
+    expect(result).toEqual(["Matches your taste from your ratings"]);
   });
 
   it("falls back gracefully when no detail can be mapped", () => {

@@ -7,6 +7,8 @@ from typing import Any
 from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from letty.status import MatchStatus, SessionStatus
+
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
@@ -24,7 +26,9 @@ class SessionRecord(Base):
     __tablename__ = "sessions"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    status: Mapped[str] = mapped_column(String(32), default="created", index=True)
+    status: Mapped[str] = mapped_column(
+        String(32), default=SessionStatus.CREATED.value, index=True
+    )
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     model_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
@@ -68,7 +72,9 @@ class UserFilm(Base):
     seen: Mapped[bool] = mapped_column(default=False)
 
     # pending | matched | ambiguous | unmatched | manual
-    match_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    match_status: Mapped[str] = mapped_column(
+        String(16), default=MatchStatus.PENDING.value, index=True
+    )
     match_candidates: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     matched_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
     matched_year: Mapped[int | None] = mapped_column(Integer, nullable=True)

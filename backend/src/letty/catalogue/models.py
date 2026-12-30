@@ -22,8 +22,6 @@ from letty.tmdb import TmdbMovieDetails
 
 CATALOGUE_ARTIFACT_KIND = "tmdb_film_catalogue"
 CATALOGUE_SCHEMA_VERSION = "tmdb-catalogue-v1"
-FILMS_SCHEMA_VERSION = "tmdb-catalogue-films-v2"
-_LEGACY_FILMS_SCHEMA_VERSION = "tmdb-catalogue-films-v1"
 EDGES_SCHEMA_VERSION = "tmdb-catalogue-edges-v1"
 FILMS_FILENAME = "films.json"
 VECTORIZER_FILENAME = "vectorizer.json"
@@ -32,25 +30,6 @@ EDGES_FILENAME = "edges.json"
 
 EdgeKind = Literal["similar", "recommendation"]
 
-_FILM_RECORD_KEYS = frozenset(
-    {
-        "tmdb_id",
-        "title",
-        "year",
-        "genres",
-        "keywords",
-        "director",
-        "top_cast",
-        "collection",
-        "runtime",
-        "original_language",
-        "certification",
-        "vote_average",
-        "vote_count",
-        "poster_path",
-    }
-)
-_LEGACY_FILM_RECORD_KEYS = _FILM_RECORD_KEYS - {"poster_path"}
 _EDGE_RECORD_KEYS = frozenset({"source_tmdb_id", "target_tmdb_id", "kind"})
 
 
@@ -183,6 +162,7 @@ def film_from_details(details: TmdbMovieDetails) -> FilmFeatures:
         vote_average=details.vote_average,
         vote_count=details.vote_count,
         poster_path=details.poster_path,
+        overview=details.overview,
     )
 
 
@@ -212,23 +192,10 @@ def parse_json_bytes(data: bytes, *, label: str) -> dict[str, Any]:
 
 
 def encode_films(films: Sequence[FilmFeatures]) -> bytes:
-    return canonical_json_bytes(
-        {
-            "schema_version": FILMS_SCHEMA_VERSION,
-            "films": [film.to_dict() for film in films],
-        }
-    )
+    return canonical_json_bytes({"films": [film.to_dict() for film in films]})
 
 
 def decode_films(payload: dict[str, Any]) -> tuple[FilmFeatures, ...]:
-    schema_version = payload.get("schema_version")
-    if schema_version not in {FILMS_SCHEMA_VERSION, _LEGACY_FILMS_SCHEMA_VERSION}:
-        raise ArtifactIntegrityError("films payload has an unexpected schema_version")
-    record_keys = (
-        _LEGACY_FILM_RECORD_KEYS
-        if schema_version == _LEGACY_FILMS_SCHEMA_VERSION
-        else _FILM_RECORD_KEYS
-    )
     raw_films = payload.get("films")
     if not isinstance(raw_films, list) or not raw_films:
         raise ArtifactIntegrityError("films payload must contain a non-empty films list")
@@ -238,16 +205,6 @@ def decode_films(payload: dict[str, Any]) -> tuple[FilmFeatures, ...]:
     for index, item in enumerate(raw_films):
         if not isinstance(item, dict):
             raise ArtifactIntegrityError(f"film record {index} must be an object")
-        unknown = set(item) - record_keys
-        if unknown:
-            raise ArtifactIntegrityError(
-                f"film record {index} has unexpected fields: {', '.join(sorted(unknown))}"
-            )
-        missing = record_keys - set(item)
-        if missing:
-            raise ArtifactIntegrityError(
-                f"film record {index} is missing fields: {', '.join(sorted(missing))}"
-            )
         try:
             film = FilmFeatures.from_dict(item)
         except (KeyError, TypeError, ValueError) as exc:
@@ -267,24 +224,17 @@ def decode_films(payload: dict[str, Any]) -> tuple[FilmFeatures, ...]:
 
 
 def encode_edges(edges: Sequence[CandidateEdge]) -> bytes:
-    return canonical_json_bytes(
-        {
-            "schema_version": EDGES_SCHEMA_VERSION,
-            "edges": [edge.to_dict() for edge in edges],
-        }
-    )
+    return canonical_json_bytes({"edges": [edge.to_dict() for edge in edges]})
 
 
 def decode_edges(payload: dict[str, Any]) -> tuple[CandidateEdge, ...]:
-    if payload.get("schema_version") != EDGES_SCHEMA_VERSION:
-        raise ArtifactIntegrityError("edges payload has an unexpected schema_version")
     raw_edges = payload.get("edges")
     if not isinstance(raw_edges, list):
         raise ArtifactIntegrityError("edges payload must contain an edges list")
     edges: list[CandidateEdge] = []
     previous_key: tuple[int, int, str] | None = None
     for index, item in enumerate(raw_edges):
-        if not isinstance(item, dict) or set(item) != _EDGE_RECORD_KEYS:
+        if not isinstance(item, dict) or not _EDGE_RECORD_KEYS.issubset(item):
             raise ArtifactIntegrityError(f"edge record {index} has invalid fields")
         source = _positive_int(item.get("source_tmdb_id"))
         target = _positive_int(item.get("target_tmdb_id"))

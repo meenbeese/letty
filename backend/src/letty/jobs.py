@@ -32,6 +32,7 @@ from letty.recommendations import (
     latest_recommendation_run,
 )
 from letty.schemas import MatchCounts, UploadRatingsIn
+from letty.status import SessionStatus
 from letty.tmdb import (
     TmdbClient,
     TmdbError,
@@ -105,7 +106,7 @@ def start_recommendation_scoring(
     """Mark a session as scoring and enqueue its recommendation job."""
     if session.id is None:
         raise ValueError("session must be persisted before scoring")
-    session.status = "scoring"
+    session.status = SessionStatus.SCORING
     session.error = None
     db.commit()
 
@@ -214,15 +215,19 @@ def recommend_session_job(
                 else None
             )
             if candidate_config is None and (
-                session.status != "ready" or session.error is not None
+                session.status != SessionStatus.READY or session.error is not None
             ):
-                session.status = "ready"
+                session.status = SessionStatus.READY
                 session.error = None
                 db.commit()
             if candidate_config is None or existing_filters == requested_filters:
                 return existing.id
 
-        if session.status not in {"scoring", "matched", "failed"}:
+        if session.status not in {
+            SessionStatus.SCORING,
+            SessionStatus.MATCHED,
+            SessionStatus.FAILED,
+        }:
             return None
 
         try:
@@ -281,7 +286,9 @@ def upload_and_match(
             "LETTY_TMDB_BEARER_TOKEN on the API."
         )
 
-    initial_status = "queued" if settings.queue_mode == "rq" else "matching"
+    initial_status = (
+        SessionStatus.QUEUED if settings.queue_mode == "rq" else SessionStatus.MATCHING
+    )
     store_upload(
         db,
         session,

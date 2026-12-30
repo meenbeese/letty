@@ -51,6 +51,7 @@ from letty.schemas import (
     UploadRatingsIn,
     UploadResponse,
 )
+from letty.status import SessionStatus
 from letty.tmdb import TmdbClient, TmdbNotConfiguredError
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
@@ -156,6 +157,25 @@ def _svdpp_item_factors(request: Request) -> LoadedSvdppItemFactors | None:
 DbDep = Annotated[Session, Depends(get_db)]
 SettingsDep = Annotated[Settings, Depends(_settings)]
 TmdbClientDep = Annotated[TmdbClient | None, Depends(_tmdb_client)]
+
+
+def _enrich_recommendation_metadata(
+    db: Session, run: RecommendationRun, catalogue: LoadedCatalogue
+) -> None:
+    by_tmdb_id = {film.tmdb_id: film for film in catalogue.films}
+    changed = False
+    for item in run.recommendations:
+        film = by_tmdb_id.get(item.tmdb_id)
+        if film is None:
+            continue
+        metadata = dict(item.film_metadata or {})
+        if not metadata.get("overview") and film.overview:
+            metadata["overview"] = film.overview
+            item.film_metadata = metadata
+            changed = True
+    if changed:
+        db.commit()
+        db.refresh(run)
 
 
 def _recommendations_response(
@@ -333,15 +353,15 @@ def get_recommendations(
     if has_filters:
         run = None
     if run is None:
-        if session.status == "scoring":
+        if session.status == SessionStatus.SCORING:
             response.status_code = status.HTTP_202_ACCEPTED
             return _recommendations_response(session, None)
-        if session.status == "needs_review":
+        if session.status == SessionStatus.NEEDS_REVIEW:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="resolve ambiguous or unmatched films before requesting recommendations",
             )
-        if session.status not in {"matched", "ready"}:
+        if session.status not in {SessionStatus.MATCHED, SessionStatus.READY}:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
@@ -369,6 +389,15 @@ def get_recommendations(
             svdpp_item_factors=svdpp_item_factors,
             candidate_config=candidate_config,
         )
+    else:
+        # Backfill overview for runs persisted before overview was added to metadata.
+        missing_overview = any(
+            not (item.film_metadata or {}).get("overview")
+            for item in run.recommendations
+            if item.feedback != "not_interested"
+        )
+        if missing_overview:
+            _enrich_recommendation_metadata(db, run, _catalogue(request))
     return _recommendations_response(session, run)
 
 
@@ -379,12 +408,12 @@ def get_backtest(
     db: DbDep,
 ) -> BacktestResponse:
     session = get_session(db, session_id)
-    if session.status == "needs_review":
+    if session.status == SessionStatus.NEEDS_REVIEW:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="resolve ambiguous or unmatched films before requesting a backtest",
         )
-    if session.status not in {"matched", "ready"}:
+    if session.status not in {SessionStatus.MATCHED, SessionStatus.READY}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"session is not ready for backtesting (status: {session.status})",

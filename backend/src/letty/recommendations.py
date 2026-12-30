@@ -367,6 +367,7 @@ def _film_metadata(candidate: Candidate) -> dict[str, Any]:
         "vote_average": film.vote_average,
         "vote_count": film.vote_count,
         "poster_path": film.poster_path,
+        "overview": film.overview,
         "sources": list(candidate.sources),
         "tmdb_url": f"https://www.themoviedb.org/movie/{candidate.tmdb_id}",
     }
